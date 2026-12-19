@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'audio.dart';
 import 'director.dart';
+import 'dynamics.dart';
 import 'matter.dart';
 import 'melody.dart';
 import 'music.dart';
@@ -10,7 +11,10 @@ import 'stage.dart';
 enum Pipeline {
   matter,
   momentum,
-  expression;
+  expression,
+  dynamics;
+
+  bool get expressive => this == expression || this == dynamics;
 
   static final original = List<World>.unmodifiable(
     World.values.take(World.monolith.index),
@@ -21,7 +25,7 @@ enum Pipeline {
   List<World> get worlds => switch (this) {
     momentum => original,
     matter => material,
-    expression => World.values,
+    expression || dynamics => World.values,
   };
 
   // A pre-0.6 all-on mask should include new worlds. Explicit exclusion
@@ -30,7 +34,7 @@ enum Pipeline {
   int adaptiveMask(int raw) {
     final all = (1 << worlds.length) - 1;
     final selected = raw & all;
-    if (this == momentum || selected == 0 || (this == expression && raw == 511))
+    if (this == momentum || selected == 0 || (expressive && raw == 511))
       return all;
     return selected;
   }
@@ -64,6 +68,7 @@ enum Drop {
   light,
   gravity,
   inversion,
+  supernova,
 }
 
 typedef Config = ({
@@ -121,6 +126,8 @@ class Continuum {
   final Random _random;
   late final double seed;
   final music = Music();
+  var dynamics = Dynamics();
+  int get drops => _seen;
   final melody = Melody();
   double _motion = 0, _lead = 0, _preview = 0;
   double _note = .5, _direction = 0, _pan = 0, _shimmer = 0, _foldHit = 0;
@@ -162,7 +169,9 @@ class Continuum {
   (double, double, double, double) _anchor = (0, 0, 0, 0);
 
   void ingest(double dt, AudioFrame raw) {
+    final before = music.drops;
     music.step(dt, raw);
+    dynamics.ingest(dt, raw, confirmed: music.drops != before);
     melody.step(dt, raw);
     stage.receive(raw);
     matter.ingest(dt, raw);
@@ -170,6 +179,7 @@ class Continuum {
 
   void resetAudio() {
     music.reset();
+    dynamics = Dynamics();
     melody.reset();
     _motion = _lead = _preview = _evidence = 0;
     _note = .5;
@@ -272,7 +282,7 @@ class Continuum {
     }
     final scores = _affinity();
     final extended = c.pipeline != Pipeline.momentum;
-    final expression = c.pipeline == Pipeline.expression;
+    final expression = c.pipeline.expressive;
     if (extended) scores.addAll(matter.scores);
     if (expression) {
       // Sustained melodic evidence, not an absence of bass. A quiet pad
@@ -283,6 +293,17 @@ class Continuum {
             .97 * _motion -
             .29 * _air,
       );
+    }
+    if (c.pipeline == Pipeline.dynamics) {
+      // Pick by sustained weight and articulation, not by the drop timer.
+      final heavy = dynamics.mass;
+      final runs = dynamics.rush;
+      final breaks = runs * dynamics.fracture;
+      scores[World.chroma.index] -= .38 * heavy + .18 * breaks;
+      scores[World.monolith.index] +=
+          heavy * (1.17 - .84 * runs - .28 * _thrust);
+      scores[World.velocity.index] += .96 * runs * max(heavy, _thrust);
+      scores[World.rupture.index] += breaks * (.56 + 1.6 * heavy);
     }
     final mask = c.pipeline.adaptiveMask(c.enabledMask);
     bool allowed(World w) => worlds.contains(w) && mask & (1 << w.index) != 0;
@@ -394,8 +415,7 @@ class Continuum {
   // first hop. Let sustained timbre (not repeated attacks or a scene timer)
   // establish the palette. A build holds its colours until the release.
   void _followColour(double dt, Config c, bool impact) {
-    final proposal =
-        c.pipeline == Pipeline.expression && world == World.nacre && !_singing
+    final proposal = c.pipeline.expressive && world == World.nacre && !_singing
         ? (_auto == Palette.automatic ? Palette.pearl : _auto)
         : _colour();
     if (_cold || c.dynamicColor && impact) {
@@ -428,11 +448,11 @@ class Continuum {
     }
   }
 
-  void _strike(bool expression) {
+  void _strike(Pipeline pipeline) {
     _eventAge = 0;
     _eventSeed = _random.nextDouble();
-    if (expression) {
-      drop = Drop.inversion;
+    if (pipeline.expressive) {
+      drop = pipeline == Pipeline.dynamics ? Drop.supernova : Drop.inversion;
       return;
     }
     final preferred = switch (world) {
@@ -456,7 +476,14 @@ class Continuum {
   void step(double dt, AudioFrame a, Config c) {
     final r = c.reactivity;
     stage.step(dt, a);
-    final expression = c.pipeline == Pipeline.expression;
+    final expression = c.pipeline.expressive;
+    final physical = c.pipeline == Pipeline.dynamics;
+    if (physical) dynamics.step(dt);
+    final mass = physical ? dynamics.mass * r : 0.0;
+    final punch = physical ? dynamics.impact * r : 0.0;
+    final rush = physical ? dynamics.rush * r : 0.0;
+    final nova = physical ? dynamics.nova * c.dropFx : 0.0;
+    final vacuum = physical ? dynamics.vacuum * c.dropFx : 0.0;
     if (c.pipeline != Pipeline.momentum) matter.step(dt, a, music, stage, r);
     final k = 1.32 - .69 * r;
     double low(double v, double target, double tau) =>
@@ -492,7 +519,21 @@ class Continuum {
       final pushNow = _sat(
         .84 * _thrust + .16 * _air + .47 * (_thrust - _coast).clamp(0.0, 1.0),
       );
-      _motion = _approach(_motion, pushNow, dt, pushNow > _motion ? .29 : 1.94);
+      final target = physical
+          ? _sat(
+                  max(pushNow * (.52 + .48 * r), mass * (1.09 + .46 * rush)) +
+                      .22 * rush,
+                ) *
+                (1 - .78 * vacuum)
+          : pushNow;
+      _motion = _approach(
+        _motion,
+        target,
+        dt,
+        physical
+            ? (target > _motion ? .13 : .47)
+            : (pushNow > _motion ? .29 : 1.94),
+      );
       _lead = _approach(_lead, melody.confidence, dt, .38);
       // In a mastered mix only a few partials survive the peak tracker.
       // Require changing harmonic balance as well as melodic movement.
@@ -523,16 +564,19 @@ class Continuum {
       _pan = follow(_pan, response * melody.pan, .31, .85);
       _shimmer = follow(_shimmer, response * melody.vibrato, .11, 3.3);
       _foldHit = follow(_foldHit, response * melody.articulation, .14, 3.6);
-      _preview = music.attack * c.dropFx;
+      _preview = physical ? 0 : music.attack * c.dropFx;
     }
     _eventAge += dt;
-    final impact = music.drops > _seen;
-    _seen = music.drops;
+    final count = physical ? dynamics.drops : music.drops;
+    final impact = count > _seen;
+    _seen = count;
     if (a.level > Director.threshold) _decide(dt, c, impact);
-    if (impact) _strike(expression);
+    if (impact) _strike(c.pipeline);
     if (a.level > Director.threshold || _cold) _followColour(dt, c, impact);
     _strain = low(_strain, music.anticipation * .62 + music.tension * .38, .21);
-    _release = _approach(_release, music.release * c.dropFx, dt, .055);
+    _release = physical
+        ? nova
+        : _approach(_release, music.release * c.dropFx, dt, .055);
     _accent = _approach(_accent, music.accent * c.dropFx, dt, .075);
     if (expression) _accent = max(_accent, .47 * _preview);
     _spray = _approach(_spray, a.flux + a.beat * .42, dt, .14);
@@ -585,7 +629,7 @@ class Continuum {
       (music.drive - .27) * 1.6 + .51 * _pulse + .26 * _air - .10,
     );
     _activity = _approach(_activity, pace, dt, 1.15);
-    _bloom = max(_release, _bloom * exp(-dt / 1.85));
+    _bloom = physical ? nova : max(_release, _bloom * exp(-dt / 1.85));
     final adaptive = c.mode == Mode.adaptive && !_manual;
     // Bootstrap from observed sound, never an obligatory shell. A broad
     // bed of quiet air leaves just the stereo mist; a distinct note brings
@@ -644,14 +688,24 @@ class Continuum {
     // Continuous cinematic -> fast lane -> hyperspace, independently of
     // selected material. Only a musical release buys the final acceleration.
     final pushRate = (.14 + 2.13 * _thrust + .27 * _accent) * brake;
-    final extra = c.flightFx * (pushRate + 2.7 * _bloom + .65 * surge);
+    final extra =
+        c.flightFx *
+        (pushRate +
+            2.7 * _bloom +
+            .65 * surge +
+            mass * (1.5 + rush) +
+            .62 * punch);
     final momentum = expression ? .49 + 1.03 * _motion + .27 * _preview : 1.0;
-    final rate = min(3.6, momentum * max(min(2.38, drive * lane), extra));
+    final rate =
+        min(3.6, momentum * max(min(2.38, drive * lane), extra)) *
+        (1 - .83 * vacuum);
     _flightRate = _approach(
       _flightRate,
       rate,
       dt,
-      rate < _flightRate
+      physical
+          ? (rate < _flightRate ? .25 : .12 / (1 + 4 * nova))
+          : rate < _flightRate
           ? (expression ? 1.12 : .58)
           : .34 / (1 + 3.9 * _release),
     );
@@ -661,19 +715,31 @@ class Continuum {
       _pass = (1 - _opening) * c.flightFx * c.dropFx * _sat(c.speed * 4);
     _zoomRate = _approach(
       _zoomRate,
-      min(3.2, momentum * drive + weights[World.prism.index] * _release),
+      min(
+            3.2,
+            momentum * drive +
+                weights[World.prism.index] * _release +
+                c.flightFx * (mass + rush + nova),
+          ) *
+          (1 - .83 * vacuum),
       dt,
-      .22,
+      physical ? .13 / (1 + 3 * nova) : .22,
     );
     travel += dt * c.speed * _zoomRate;
     flight += dt * c.speed * _flightRate;
     _roll = _approach(_roll, c.roll * .16 * sin(.39 * _drift), dt, .52);
+    final flow =
+        (1 + 1.6 * mass + .94 * rush + .77 * punch + 1.9 * nova) *
+        (1 - .76 * vacuum);
     silk +=
-        dt * (.14 + .24 * _mid + .15 * _mean + .09 * _stereo + .16 * _release);
+        dt *
+        flow *
+        (.14 + .24 * _mid + .15 * _mean + .09 * _stereo + .16 * _release);
     time +=
         dt *
         (.13 + .34 * _mean + .18 * music.detail + .14 * surge) *
-        (expression ? .68 + .62 * _motion : 1.0);
+        (expression ? .68 + .62 * _motion : 1.0) *
+        sqrt(flow);
     _drift += dt * (.052 + .49 * music.change + .34 * _pulse + .18 * _stereo);
     _fold +=
         dt *
@@ -749,7 +815,9 @@ class Continuum {
       _accent,
       c.trails,
       ...stage.motion,
-      c.flightFx,
+      c.pipeline == Pipeline.dynamics
+          ? c.flightFx * _sat(c.speed * 4)
+          : c.flightFx,
       ...weights.skip(6).take(3),
       if (c.pipeline != Pipeline.momentum)
         ...matter.packetFor(
@@ -759,7 +827,7 @@ class Continuum {
                   0,
         )
       else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0],
-      if (c.pipeline == Pipeline.expression) ...[
+      if (c.pipeline.expressive) ...[
         1,
         weights[World.nacre.index],
         _note,
@@ -772,6 +840,14 @@ class Continuum {
         _preview,
         _phraseTime,
       ] else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      if (c.pipeline == Pipeline.dynamics) ...[
+        1,
+        dynamics.impact * c.reactivity,
+        dynamics.mass * c.reactivity,
+        dynamics.nova * c.dropFx,
+        dynamics.front,
+        dynamics.vacuum * c.dropFx,
+      ] else ...const <double>[0, 0, 0, 0, 0, 0],
     ];
   }
 }

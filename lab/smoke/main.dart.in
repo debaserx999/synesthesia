@@ -52,7 +52,7 @@ Future<void> main() async {
       Pipeline.matter,
       Pipeline.momentum,
       Pipeline.expression,
-      Pipeline.matter,
+      Pipeline.dynamics,
     ]) {
       if (mode == Pipeline.momentum) engine.detach(a);
       for (final w in mode.worlds) {
@@ -76,7 +76,7 @@ Future<void> main() async {
       }
     }
     engine.detach(a);
-    // The 34 scenes take at least 17.17 s. Allow the synthetic tone to end
+    // The 35 scenes take at least 17.67 s. Allow the synthetic tone to end
     // after the last readback, then wait for the silence gate and fade.
     for (int i = 0; i < 70 && engine.image != null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));

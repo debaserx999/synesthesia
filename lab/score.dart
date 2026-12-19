@@ -11,7 +11,7 @@ import '../tool/test_continuum.dart' show options;
 Future<void> main(List<String> args) async {
   if (args.isEmpty || args.length > 4) {
     stderr.writeln(
-      'score.dart AUDIO [adaptive|WORLD] [automatic|PALETTE] [expression|matter|momentum]',
+      'score.dart AUDIO [adaptive|WORLD] [automatic|PALETTE] [dynamics|expression|matter|momentum]',
     );
     exitCode = 2;
     return;
@@ -19,7 +19,7 @@ Future<void> main(List<String> args) async {
   final target = args.length > 1 ? args[1] : 'adaptive';
   final pipeline = args.length > 3
       ? Pipeline.values.byName(args[3])
-      : Pipeline.expression;
+      : Pipeline.dynamics;
   final c = options(
     mode: target == 'adaptive' ? Mode.adaptive : Mode.locked,
     pinned: target == 'adaptive'
@@ -65,12 +65,12 @@ Future<void> main(List<String> args) async {
     wasIdle = gate.idle;
     final packet = s.uniforms(af, c);
     packet[13] *= gate.opacity;
-    if (last != s.world || drops != s.music.drops) {
+    if (last != s.world || drops != s.drops) {
       stderr.writeln(
-        '${(frame / 60).toStringAsFixed(3)} ${s.world.name} ${drops != s.music.drops ? s.drop : ""}',
+        '${(frame / 60).toStringAsFixed(3)} ${s.world.name} ${drops != s.drops ? s.drop : ""}',
       );
       last = s.world;
-      drops = s.music.drops;
+      drops = s.drops;
     }
     stdout.writeln(packet.join(' '));
     frame++;

@@ -20,7 +20,7 @@ import 'src/engine.dart';
 const _enabled = SwitchOption('aura_synesthesia.enabled');
 const _pipeline = ChoiceOption(
   'aura_synesthesia.pipeline',
-  initial: 'expression',
+  initial: 'dynamics',
 );
 const _mode = ChoiceOption('aura_synesthesia.mode', initial: 'adaptive');
 const _pinned = ChoiceOption('aura_synesthesia.scene', initial: 'velocity');
@@ -213,6 +213,7 @@ Map<String, String> _modes(bool ru) => {
 };
 
 const _engines = {
+  'dynamics': '0.7 Dynamics',
   'expression': '0.6 Expression',
   'matter': '0.5 Matter',
   'momentum': '0.4 Momentum',
@@ -278,8 +279,8 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         label: ru ? 'Движок' : 'Engine',
         choices: _engines,
         description: ru
-            ? 'Expression: десять сцен, включая Nacre. Matter: девять. Momentum: шесть исходных сцен и подбор 0.4.'
-            : 'Expression: ten worlds including Nacre. Matter: nine. Momentum: the original six and 0.4 selection.',
+            ? 'Dynamics и Expression: десять сцен, включая Nacre. Matter: девять. Momentum: шесть исходных сцен и подбор 0.4.'
+            : 'Dynamics and Expression: ten worlds including Nacre. Matter: nine. Momentum: the original six and 0.4 selection.',
       ),
       SettingsRow(_mode, label: ru ? 'Режим' : 'Mode', choices: _modes(ru)),
       SettingsRow(
@@ -287,8 +288,8 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         label: ru ? 'Сцена для фиксации' : 'Locked scene',
         choices: {for (final w in World.values) w.name: w.title},
         description: ru
-            ? 'Nacre доступна только в Expression. Вместо недоступной сцены временно используется Velocity.'
-            : 'Nacre requires Expression. Unsupported scenes temporarily fall back to Velocity.',
+            ? 'Nacre доступна в Dynamics и Expression. Вместо недоступной сцены временно используется Velocity.'
+            : 'Nacre requires Dynamics or Expression. Unsupported scenes temporarily fall back to Velocity.',
       ),
       for (final w in Pipeline.matter.worlds)
         SettingsRow(
@@ -296,25 +297,37 @@ final class SynesthesiaSettings implements ShellSettingsPage {
           label: '${ru ? "Авто" : "Auto"} · ${w.title}',
           description: w == World.velocity
               ? (ru
-                    ? 'Только адаптивный режим Expression и Matter. Если выключены все, доступны все.'
-                    : 'Only in Expression and Matter Adaptive. Turning all off resets the filter.')
+                    ? 'Только адаптивный режим Dynamics, Expression и Matter. Если выключены все, доступны все.'
+                    : 'Adaptive mode only, in Dynamics, Expression and Matter. Turning all off resets the filter.')
               : '',
         ),
       SettingsRow(
         _nacre,
-        label: 'Expression · ${ru ? "Авто" : "Auto"} · Nacre',
+        label: '${ru ? "Авто" : "Auto"} · Nacre',
         choices: {
           'auto': ru ? 'По умолчанию' : 'Default',
           'on': ru ? 'Включить' : 'Include',
           'off': ru ? 'Исключить' : 'Exclude',
         },
         description: ru
-            ? 'По умолчанию Nacre доступна, если включены все девять других сцен или ни одной.'
-            : 'By default, Nacre is available when all or none of the other nine worlds are enabled.',
+            ? 'В Dynamics и Expression по умолчанию Nacre доступна, если включены все девять других сцен или ни одной.'
+            : 'In Dynamics and Expression, Nacre is included by default when all or none of the other nine worlds are enabled.',
       ),
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
-      SettingsRow(_reactivity, label: ru ? 'Отклик' : 'Reactivity'),
-      SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
+      SettingsRow(
+        _reactivity,
+        label: ru ? 'Отклик' : 'Reactivity',
+        description: ru
+            ? 'В Dynamics задаёт, насколько сильно ритм и протяжённый бас деформируют сцену.'
+            : 'In Dynamics, sets how strongly rhythm and sustained bass deform the scene.',
+      ),
+      SettingsRow(
+        _dropFx,
+        label: ru ? 'Эффекты на дропах' : 'Drop FX',
+        description: ru
+            ? 'В Dynamics управляет силой цветового взрыва Supernova и затуханием света при резком обрыве звука.'
+            : 'In Dynamics, controls the Supernova colour burst and how much light recedes when the sound cuts out.',
+      ),
       SettingsRow(
         _details,
         label: ru ? 'Звёзды и туман' : 'Stars and fog',
@@ -333,15 +346,15 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         _speed,
         label: ru ? 'Скорость камеры' : 'Camera speed',
         description: ru
-            ? 'при 0% нет полёта и приближения Prism. Материя продолжает реагировать на музыку.'
-            : '0% stops travel and Prism zoom. The material still responds to music.',
+            ? 'Скорость движения вперёд. При 0% полёт и приближение Prism останавливаются, но сцена реагирует на музыку.'
+            : 'Forward travel speed. At 0%, travel and Prism zoom stop, but the scene still responds to music.',
       ),
       SettingsRow(
         _flightFx,
         label: ru ? 'Эффекты полёта' : 'Flight FX',
         description: ru
-            ? 'параллакс и ускорение в такт музыке. Базовая скорость задаётся отдельно.'
-            : 'parallax and acceleration with the music. Base speed is set separately.',
+            ? 'Параллакс и ускорение в такт музыке. В Dynamics также усиливает рывок вперёд на ударе.'
+            : 'Parallax and acceleration with the music. In Dynamics, also controls the forward surge on impact.',
       ),
       SettingsRow(
         _roll,
@@ -734,6 +747,7 @@ class _FineTuneState extends ConsumerState<_FineTune> {
     final ru = _ru(context);
     final theme = context.shellTheme;
     final palette = _named(Palette.values, _palette.watch(ref));
+    final dynamics = _pipeline.watch(ref) == Pipeline.dynamics.name;
     final heading = ru ? 'Настройка' : 'Fine-tune';
     final morph = _morph.watch(ref);
     final color = _dynamicColor.watch(ref);
@@ -831,7 +845,9 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                     ),
                     _Level(
                       option: _flightFx,
-                      label: ru ? 'Параллакс' : 'Parallax',
+                      label: dynamics
+                          ? (ru ? 'Полёт' : 'Flight')
+                          : (ru ? 'Параллакс' : 'Parallax'),
                       preview: (v) => engine.previewFlightFx = v,
                     ),
                     _Level(
@@ -849,6 +865,19 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       label: ru ? 'Дропы' : 'Drop FX',
                       preview: (v) => engine.previewDropFx = v,
                     ),
+                    if (dynamics)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          ru
+                              ? 'Скорость — движение вперёд. Полёт — параллакс и рывки. Отклик — давление баса и ритм. Дропы — цветовой взрыв и затухание в паузах.'
+                              : 'Speed sets forward travel. Flight controls parallax and surges. Reactivity follows bass pressure and rhythm. Drop FX controls colour bursts and dimming in breaks.',
+                          style: theme.text.base.copyWith(
+                            fontSize: 11,
+                            color: theme.colors.textSecondary,
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 4),
                     Row(
                       children: [

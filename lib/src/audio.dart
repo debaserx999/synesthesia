@@ -14,6 +14,7 @@ class AudioFrame {
   const AudioFrame({
     this.bass = 0,
     this.subBass,
+    this.subLevel,
     this.mids = 0,
     this.high = 0,
     this.energy = 0,
@@ -38,6 +39,9 @@ class AudioFrame {
   /// Low-end support before per-band gain. Synthetic/control frames without
   /// a spectrum can just pass the original bass cue.
   final double? subBass;
+
+  /// Stereo sub-100 Hz RMS before adaptive gain, for comparisons across hits.
+  final double? subLevel;
   double get foundation => subBass ?? bass;
 
   /// Log-frequency centroid and local spectral concentration, before AGC.
@@ -526,6 +530,7 @@ class AudioAnalyzer {
       period: _rhythm.period,
       kick: updated ? math.max(_frame.kick, _rhythm.kick) : _rhythm.kick,
       bass: bass,
+      subLevel: math.sqrt(sub),
       subBass: .22 * bass + .78 * support,
       mids: _mids.map(math.sqrt(mid)),
       high: _high.map(math.sqrt(top)),

@@ -134,6 +134,12 @@ uniform float uArticulation;
 uniform float uMotion;
 uniform float uPreview;
 uniform float uPhraseTime;
+uniform float uDynamics;
+uniform float uImpact;
+uniform float uMass;
+uniform float uNova;
+uniform float uFront;
+uniform float uVacuum;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -185,6 +191,14 @@ vec4 field(vec3 p, mat2 hinge, mat2 tilt, float fold, float evolve, float sheet)
     float bore=1.46-.095*uBass+.22*cos(1.83*z+.14*uTravel)+shock*(.13+.19*cos(8.*a));
     float open=.5+.5*cos(.45*z+.35*uDrift);
     float lane=1.61+(.13+.15*open)*ripples+.12*sin(z*1.27)-.13*uBass+.66*open*open;
+    // In the volumetric worlds the wave also crosses the actual depth field.
+    if(uDynamics>.5) {
+        float heave=sin(3.*a+.71*localZ-uSilk)+.5*sin(5.*a-.51*localZ+uFold);
+        float shockDepth=line(localZ-7.+11.*uFront,2.1)*uNova;
+        float flex=(.09*heave-.13)*uMass+(.49+.31*heave)*shockDepth;
+        bore+=flex;
+        lane+=flex;
+    }
     bore=mix(bore,lane+.25,uVelocity)+.066*(uPluck*sin(3.*a+localZ)+uRing*cos(3.*a+localZ));
     lane+=.17*shock+.10*uThrust*sin(2.*a+.94*z);
     p.xy=crossSection-vec2(bore,0.);
@@ -1116,12 +1130,79 @@ vec3 cathedral(vec2 uv) {
     return c;
 }
 
+// A corrugated optical throat. Integrate the deflection along the eye ray
+// before any material is evaluated: near folds sweep past the eye while the
+// distant surface is still opening. No shell, particles, or prior image.
+vec2 supernova(vec2 uv, out vec3 optics) {
+    float r=length(uv);
+    vec2 ray=uv*inversesqrt(.022+dot(uv,uv));
+    float phi=uSeed*tau+.31*uDrift;
+    float load=uMass*(1.-.72*uNacre);
+    float pulse=uImpact*(1.-.84*uNacre);
+    float f=uFront;
+    float thrust=uParallax*smoothstep(.01,.39,f);
+    float surge=uNova*(.51+.49*thrust);
+    // An inward breath under tension. A sustained bass flattens the air
+    // vertically; quick attacks strike across it without moving the centre.
+    vec2 p=uv*vec2(1.-.115*load,1.+.21*load);
+    p*=1.+.15*uTension*(1.-uNacre)+.17*uVacuum-.082*pulse;
+    float billow=sin(3.7*uv.x+1.9*uv.y+uSilk)*cos(2.6*uv.y-.81*uSilk);
+    p+=ray*(.047*load+.024*pulse)*billow;
+    optics=vec3(0.);
+    if(uNova<.0005) return p;
+    float travel=1.-exp(-4.3*f);
+    float ahead=2.54*travel*travel;
+    float phase=phi+tau*uOrigin;
+    float a=atan(uv.y,uv.x+.00001)+phase;
+    float core=smoothstep(0.,.33,r);
+    float lift=0., torque=0., glint=0.;
+    for(int i=0;i<4;i++) {
+        float z=float(i)*.31+.17;
+        float depth=z+.24+.93*(1.-travel);
+        float v=r/depth;
+        float bend=a+.72*z+.33*sin(2.*a+v-.73*phase);
+        float fold=core*(sin(3.*bend+v-1.3*travel)+.42*sin(7.*bend-1.6*v+phase));
+        float sheet=v+.32*fold-.87*z-.86*ahead;
+        float face=line(sheet,.46);
+        lift+=face*(.42+.23*fold);
+        torque+=core*face*cos(3.*bend+v)*.34;
+        glint+=line(sheet,.12)*(.38+.19*fold);
+    }
+    float through=smoothstep(.03,.90,travel);
+    float wake=line(r-ahead+.18*torque,.44);
+    // The tangent to a fold bends laterally, rather than scaling a flat UV.
+    float stretch=surge*(.74*through+.33*lift+.28*wake);
+    p*=exp(-stretch);
+    p+=surge*ray*core*(.23*lift-.21*wake-.09*through);
+    p=spin(surge*(.52*torque+.23*sin(2.*a+.86*r)*through))*p;
+    optics=vec3(phase+.78*lift+1.9*torque+1.65*r-1.7*travel,
+                glint+.4*wake,through);
+    return p;
+}
+
+// Disperse only light that the world actually produced. In darkness even
+// the strongest shock has no luminous overlay. Retain the material relief.
+vec3 refractLight(vec3 light, vec3 optics) {
+    float energy=max(light.r,max(light.g,light.b));
+    float band=optics.x+1.24*log(1.+3.2*energy);
+    vec3 spectrum=.5+.5*cos(band+vec3(0.,-2.094,2.094));
+    spectrum=.018+1.55*spectrum*spectrum*spectrum;
+    float colour=uDynamic*smoothstep(.001,.035,uSpread);
+    float flare=sat(uNova*1.27)*colour;
+    light=mix(light,energy*spectrum,flare);
+    light*=1.+uNova*(.21+.95*optics.y+.24*optics.z)+.12*uImpact;
+    return light*(1.-.78*uVacuum);
+}
+
 // The fold travels along material coordinates, so the two sides open at
 // different depths. We can skip the old field entirely behind a closed plate.
 void main() {
     vec2 uv=spin(uRoll*(1.-uNacre))*((2.*FlutterFragCoord().xy-uSize)/uSize.y);
     vec3 transmission=vec3(1.), radiance=vec3(0.);
-    if(uExpression>.5 && uAge>0. && uAge<2.08 && uFx>.001)
+    vec3 optics=vec3(0.);
+    if(uDynamics>.5)
+        uv=supernova(uv,optics);
+    else if(uExpression>.5 && uAge>0. && uAge<2.08 && uFx>.001)
         uv=inversion(uv,transmission,radiance);
     vec3 fieldMotion=vec3(0.);
     if(uTrails>.001) fieldMotion=response(uv)*uTrails;
@@ -1258,6 +1339,7 @@ void main() {
     gain*=1.+uExpression*(1.-uNacre)*(.38*uMotion-.15);
     gain=mix(gain,uIntensity*(1.28+.32*uLead),uNacre);
     c=(c*transmission+radiance)*gain/(1.+.23*r*r);
+    if(uDynamics>.5) c=refractLight(max(c,vec3(0.)),optics);
     c=1.-exp(-max(c,vec3(0.)));
     fragColor=vec4(pow(c,vec3(.80)),1.);
 }
