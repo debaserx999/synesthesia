@@ -2,10 +2,19 @@ import 'dart:math';
 
 import 'audio.dart';
 import 'director.dart';
+import 'matter.dart';
 import 'music.dart';
 import 'stage.dart';
 
-enum Pipeline { continuum, classic }
+enum Pipeline {
+  matter,
+  momentum;
+
+  static final original = List<World>.unmodifiable(
+    World.values.take(World.monolith.index),
+  );
+  List<World> get worlds => this == matter ? World.values : original;
+}
 
 /// Swatches are display RGB. The renderer interpolates the **light** in each
 /// stop, not encoded sRGB and not the final colours of two different images.
@@ -38,6 +47,7 @@ enum Drop {
 
 typedef Config = ({
   Pipeline pipeline,
+  int enabledMask,
   Mode mode,
   World pinned,
   int width,
@@ -56,7 +66,8 @@ typedef Config = ({
 });
 
 const Config defaults = (
-  pipeline: Pipeline.continuum,
+  pipeline: Pipeline.matter,
+  enabledMask: 511,
   mode: Mode.adaptive,
   pinned: World.velocity,
   width: 1280,
@@ -78,7 +89,7 @@ double _sat(double x) => x.clamp(0.0, 1.0);
 double _approach(double v, double to, double dt, double tau) =>
     to + (v - to) * exp(-dt / tau);
 
-/// Six poles in a continuous space, not six clocks or six render passes.
+/// Poles in a continuous space, not separate clocks or render passes.
 /// A new musical direction can interrupt a morph *at its current weights*.
 /// Audio time and render time are deliberately independent (e.g. 50 vs 30 Hz).
 class Continuum {
@@ -91,7 +102,9 @@ class Continuum {
   final music = Music();
   var stage = Stage();
   World world = World.filament;
-  final weights = <double>[0, 0, 1, 0, 0, 0]; // World.index order
+  final weights = List.filled(World.values.length, 0.0)
+    ..[World.filament.index] = 1;
+  var matter = Matter();
   final _inks = List.filled(9, 0.0);
   Palette _auto = Palette.automatic;
   Palette? _colourCandidate;
@@ -124,11 +137,13 @@ class Continuum {
   void ingest(double dt, AudioFrame raw) {
     music.step(dt, raw);
     stage.receive(raw);
+    matter.ingest(dt, raw);
   }
 
   void resetAudio() {
     music.reset();
     stage = Stage();
+    matter = Matter();
     _seen = 0;
     _eventAge = 100;
     _release = _strain = 0;
@@ -198,6 +213,7 @@ class Continuum {
   }
 
   void _decide(double dt, Config c, bool impact) {
+    final worlds = c.pipeline.worlds;
     if (_mode != c.mode) {
       if (_mode != null) _manual = false;
       _mode = c.mode;
@@ -206,22 +222,33 @@ class Continuum {
       if (c.mode == Mode.shuffle && (!_cold || _manual)) _aim(world);
     }
     if (c.mode == Mode.locked) {
-      if (_cold || c.pinned != world) _aim(c.pinned);
+      final pinned = worlds.contains(c.pinned) ? c.pinned : worlds.first;
+      if (_cold || pinned != world) _aim(pinned);
       return;
     }
     if (c.mode == Mode.shuffle) {
       _shuffle -= dt;
-      if (_shuffle <= 0) {
-        final count = World.values.length;
-        _aim(
-          World.values[(world.index + 1 + _random.nextInt(count - 1)) % count],
-        );
+      if (_shuffle <= 0 || !worlds.contains(world)) {
+        final count = worlds.length;
+        _aim(worlds[(world.index + 1 + _random.nextInt(count - 1)) % count]);
       }
       return;
     }
     final scores = _affinity();
-    var best = World.values[scores.indexOf(scores.reduce(max))];
-    if (_cold && !_manual) {
+    final extended = c.pipeline == Pipeline.matter;
+    if (extended) scores.addAll(matter.scores);
+    bool allowed(World w) =>
+        worlds.contains(w) &&
+        (!extended ||
+            c.enabledMask & 511 == 0 ||
+            c.enabledMask & (1 << w.index) != 0);
+    for (final w in worlds) {
+      if (!allowed(w)) scores[w.index] = double.negativeInfinity;
+    }
+    final winner = worlds[scores.indexOf(scores.reduce(max))];
+    var best = winner;
+    if (!allowed(world) || (_cold && !_manual)) {
+      _manual = false;
       _aim(best);
       return;
     }
@@ -235,7 +262,9 @@ class Continuum {
     if (impact) {
       // The detector discharges anticipation on impact. The filtered
       // envelope still remembers the build at this point.
-      if (_thrust > .68 &&
+      if (winner.index >= World.monolith.index) {
+        best = winner;
+      } else if (_thrust > .68 &&
           _cadence > .75 &&
           world != World.prism &&
           best == World.velocity) {
@@ -250,12 +279,13 @@ class Continuum {
         best = World.fractal;
       }
       _manual = false;
-      _aim(best);
+      _aim(allowed(best) ? best : winner);
       return;
     }
     final lead = scores[best.index] - scores[world.index];
     final margin = .23 - .10 * c.reactivity - .095 * novelty;
     final laneChange =
+        (extended && (best.index >= 6 || world.index >= 6) && lead > .19) ||
         best == World.velocity && _thrust > .64 ||
         world == World.velocity && (_thrust < .32 || lead > .23);
     if (best == world || lead < margin || (!laneChange && novelty < .095)) {
@@ -331,6 +361,9 @@ class Continuum {
       World.filament => Drop.light,
       World.fractal => Drop.dimension,
       World.voidstar => Drop.gravity,
+      World.monolith => Drop.implosion,
+      World.cathedral => Drop.light,
+      World.rupture => Drop.dimension,
     };
     drop = _random.nextDouble() < .52
         ? preferred
@@ -341,6 +374,7 @@ class Continuum {
   void step(double dt, AudioFrame a, Config c) {
     final r = c.reactivity;
     stage.step(dt, a);
+    if (c.pipeline == Pipeline.matter) matter.step(dt, a, music, stage, r);
     final k = 1.32 - .69 * r;
     double low(double v, double target, double tau) =>
         _cold ? target : _approach(v, target, dt, tau * k);
@@ -384,6 +418,9 @@ class Continuum {
     // a new winner. Topology and camera therefore needn't change in unison.
     final flying =
         c.morph &&
+        (c.pipeline == Pipeline.momentum ||
+            c.enabledMask & 511 == 0 ||
+            c.enabledMask & 1 != 0) &&
         c.mode == Mode.adaptive &&
         !_manual &&
         (world == World.fractal || world == World.prism);
@@ -556,7 +593,7 @@ class Continuum {
       _spray * attack,
       _stereo,
       c.intensity,
-      ...weights,
+      ...weights.take(6),
       _shape,
       seed,
       _strain * c.dropFx,
@@ -585,6 +622,14 @@ class Continuum {
       c.trails,
       ...stage.motion,
       c.flightFx,
+      ...weights.skip(6),
+      if (c.pipeline == Pipeline.matter)
+        ...matter.packetFor(
+          c.mode == Mode.adaptive &&
+              c.enabledMask != 0 &&
+              c.enabledMask & (1 << World.rupture.index) == 0,
+        )
+      else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0],
     ];
   }
 }

@@ -18,7 +18,7 @@ import 'src/director.dart';
 import 'src/engine.dart';
 
 const _enabled = SwitchOption('aura_synesthesia.enabled');
-const _pipeline = ChoiceOption('aura_synesthesia.engine', initial: 'continuum');
+const _pipeline = ChoiceOption('aura_synesthesia.pipeline', initial: 'matter');
 const _mode = ChoiceOption('aura_synesthesia.mode', initial: 'adaptive');
 const _pinned = ChoiceOption('aura_synesthesia.scene', initial: 'velocity');
 const _width = ChoiceOption('aura_synesthesia.width', initial: '1280');
@@ -123,10 +123,12 @@ final class SynesthesiaWallpaper implements ShellSurface {
     return Consumer(
       builder: (context, ref, _) {
         if (!_enabled.watch(ref)) return const SizedBox.shrink();
+        final pipeline = _named(Pipeline.values, _pipeline.watch(ref));
         return _Wall((
-          pipeline: _named(Pipeline.values, _pipeline.watch(ref)),
+          pipeline: pipeline,
+          enabledMask: _mask(ref),
           mode: _named(Mode.values, _mode.watch(ref)),
-          pinned: _named(World.values, _pinned.watch(ref)),
+          pinned: _named(pipeline.worlds, _pinned.watch(ref)),
           width: switch (_width.watch(ref)) {
             '960' => 960,
             '1920' => 1920,
@@ -207,7 +209,18 @@ Map<String, String> _modes(bool ru) => {
   'locked': ru ? 'Одна сцена' : 'Locked',
 };
 
-const _engines = {'continuum': 'Continuum', 'classic': 'Classic'};
+const _engines = {'matter': '0.5 Matter', 'momentum': '0.4 Momentum'};
+final _active = [
+  for (final w in World.values)
+    SwitchOption('aura_synesthesia.active.${w.name}', initial: true),
+];
+int _mask(WidgetRef ref) {
+  int mask = 0;
+  for (final w in World.values) {
+    if (_active[w.index].watch(ref)) mask |= 1 << w.index;
+  }
+  return mask == 0 ? defaults.enabledMask : mask;
+}
 
 extension on Palette {
   String label(bool ru) {
@@ -249,15 +262,28 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         label: ru ? 'Движок' : 'Engine',
         choices: _engines,
         description: ru
-            ? 'В Continuum можно настроить отклик на музыку, эффекты, палитру и морфинг.'
-            : 'Choose Continuum to tune reactivity, drop effects, colors and morphing.',
+            ? 'Matter: девять сцен. Momentum: шесть исходных сцен и подбор 0.4.'
+            : 'Matter: nine worlds. Momentum: original six worlds and 0.4 selection.',
       ),
       SettingsRow(_mode, label: ru ? 'Режим' : 'Mode', choices: _modes(ru)),
       SettingsRow(
         _pinned,
         label: ru ? 'Сцена для фиксации' : 'Locked scene',
         choices: {for (final w in World.values) w.name: w.title},
+        description: ru
+            ? 'Для трёх новых сцен нужен Matter. В Momentum их заменяет Velocity.'
+            : 'The last three scenes require Matter. Momentum uses Velocity instead.',
       ),
+      for (final w in World.values)
+        SettingsRow(
+          _active[w.index],
+          label: 'Matter · ${ru ? "Авто" : "Auto"} · ${w.title}',
+          description: w == World.velocity
+              ? (ru
+                    ? 'Только адаптивный режим Matter. Если выключены все, доступны все.'
+                    : 'Only in Matter Adaptive. Turning all off resets the filter.')
+              : '',
+        ),
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
       SettingsRow(_reactivity, label: ru ? 'Отклик' : 'Reactivity'),
       SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
@@ -265,36 +291,36 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         _details,
         label: ru ? 'Звёзды и туман' : 'Stars and fog',
         description: ru
-            ? 'Continuum: яркость фона. На музыкальные следы не влияет.'
-            : 'Continuum: background brightness. Does not affect musical trails.',
+            ? 'яркость фона. На музыкальные следы не влияет.'
+            : 'background brightness. Does not affect musical trails.',
       ),
       SettingsRow(
         _trails,
         label: ru ? 'Музыкальные следы' : 'Musical trails',
         description: ru
-            ? 'Continuum: следы нот и короткие вспышки в стереополе.'
-            : 'Continuum: note trails and brief flashes across the stereo field.',
+            ? 'следы нот и короткие вспышки в стереополе.'
+            : 'note trails and brief flashes across the stereo field.',
       ),
       SettingsRow(
         _speed,
         label: ru ? 'Скорость камеры' : 'Camera speed',
         description: ru
-            ? 'Continuum: при 0% нет полёта и приближения Prism. Материя продолжает реагировать на музыку.'
-            : 'Continuum: 0% stops travel and Prism zoom. The material still responds to music.',
+            ? 'при 0% нет полёта и приближения Prism. Материя продолжает реагировать на музыку.'
+            : '0% stops travel and Prism zoom. The material still responds to music.',
       ),
       SettingsRow(
         _flightFx,
         label: ru ? 'Эффекты полёта' : 'Flight FX',
         description: ru
-            ? 'Continuum: параллакс и ускорение в такт музыке. Базовая скорость задаётся отдельно.'
-            : 'Continuum: parallax and acceleration with the music. Base speed is set separately.',
+            ? 'параллакс и ускорение в такт музыке. Базовая скорость задаётся отдельно.'
+            : 'parallax and acceleration with the music. Base speed is set separately.',
       ),
       SettingsRow(
         _roll,
         label: ru ? 'Крен камеры' : 'Camera roll',
         description: ru
-            ? 'Continuum: при 0% горизонт неподвижен даже на дропе.'
-            : 'Continuum: 0% keeps the horizon level even during drops.',
+            ? 'при 0% горизонт неподвижен даже на дропе.'
+            : '0% keeps the horizon level even during drops.',
       ),
       SettingsRow(
         _palette,
@@ -346,9 +372,18 @@ class _Controls extends ConsumerWidget {
     final mode = _named(Mode.values, _mode.watch(ref));
     final title = theme.text.cardTitle.copyWith(fontSize: 14);
     final label = theme.text.base.copyWith(fontSize: 12);
+    final mask = _mask(ref);
     void move(int direction) {
-      final next =
-          World.values[(engine.world.index + direction) % World.values.length];
+      final list = pipeline.worlds
+          .where(
+            (w) =>
+                pipeline == Pipeline.momentum ||
+                mode != Mode.adaptive ||
+                mask & (1 << w.index) != 0,
+          )
+          .toList();
+      final i = list.indexOf(engine.world);
+      final next = list[i < 0 ? 0 : (i + direction) % list.length];
       if (mode == Mode.locked) _pinned.save(ref, next.name);
       engine.select(next);
     }
@@ -473,7 +508,7 @@ class _Controls extends ConsumerWidget {
             label: ru ? 'Сила' : 'Intensity',
             preview: (v) => engine.previewIntensity = v,
           ),
-          if (pipeline == Pipeline.continuum) const _FineTune(),
+          const _FineTune(),
         ],
       ],
     );

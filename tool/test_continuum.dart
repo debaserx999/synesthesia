@@ -9,6 +9,8 @@ import 'test_music.dart' show build, check, drop, vocal;
 const dt = 1 / 60;
 
 Config options({
+  Pipeline pipeline = Pipeline.matter,
+  int enabledMask = 511,
   Mode mode = Mode.locked,
   World pinned = World.fractal,
   bool morph = true,
@@ -20,7 +22,8 @@ Config options({
   double roll = 0,
   Palette palette = Palette.automatic,
 }) => (
-  pipeline: Pipeline.continuum,
+  pipeline: pipeline,
+  enabledMask: enabledMask,
   mode: mode,
   pinned: pinned,
   width: 1280,
@@ -187,7 +190,8 @@ void shaderContract() {
             'uTickPan2 uTone2 uTick2 uLife2 uSalt2 uTickPan3 uTone3 uTick3 uLife3 uSalt3 '
             'uThrust uSpace uPass uAccent uTrails uBow uEcho uPluck uRing uWake '
             'uMidPitch0 uMidPan0 uTailPan0 uMidPitch1 uMidPan1 uTailPan1 '
-            'uMidPitch2 uMidPan2 uTailPan2 uParallax',
+            'uMidPitch2 uMidPan2 uTailPan2 uParallax uMonolith uCathedral uRupture '
+            'uSlam uRatchet uChord uVault uShatter uShear uBreakPan uChaos',
     'shader ABI',
   );
   check(!text.contains('sampler2D'), 'unexpected input texture');
@@ -195,7 +199,7 @@ void shaderContract() {
   final mono = options(palette: Palette.monochrome);
   tick(s, vocal, mono);
   final x = s.uniforms(vocal, mono);
-  check(x.length == 111 && x.every((v) => v.isFinite), 'uniform packet');
+  check(x.length == 122 && x.every((v) => v.isFinite), 'uniform packet');
   check(x[27] == 0 && x[28] == x[29] && x[29] == x[30], 'monochrome');
   final fixed = options(dynamic: false, palette: Palette.crimson);
   tick(s, drop, fixed);
