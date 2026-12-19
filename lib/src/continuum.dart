@@ -44,6 +44,8 @@ typedef Config = ({
   double intensity,
   double reactivity,
   double dropFx,
+  double speed,
+  double roll,
   Palette palette,
   bool morph,
   bool dynamicColor,
@@ -58,6 +60,8 @@ const Config defaults = (
   intensity: 1.0,
   reactivity: .65,
   dropFx: .8,
+  speed: .35,
+  roll: 0.0,
   palette: Palette.automatic,
   morph: true,
   dynamicColor: true,
@@ -92,6 +96,8 @@ class Continuum {
   double _mean = 0, _bass = 0, _mid = 0, _high = 0, _stereo = 0, _tone = 0;
   double _pulse = 0, _air = 0, _motor = 0, _shape = .5, _strain = 0;
   double time = 0, travel = 0, flight = 0, silk = 0;
+  double _flightRate = 0, _zoomRate = 0, _roll = 0, _activity = 0;
+  double _opening = 0, _bloom = 0, _gliss = 0;
   double _ripple = 0, _wave = 0;
   double _eventAge = 100, _eventSeed = 0, _release = 0, _spray = 0;
   // Store only the direction of previous musical motion. Integrating the
@@ -112,6 +118,7 @@ class Continuum {
     _eventAge = 100;
     _release = _strain = 0;
     _ripple = _wave = 0;
+    _flightRate = _zoomRate = _opening = _bloom = _activity = _gliss = 0;
   }
 
   void select(World next) {
@@ -142,9 +149,15 @@ class Continuum {
     final beat = _pulse, tension = music.anticipation;
     final rhythm = .6 * d + .4 * beat;
     return [
-      1.19 * d + .51 * _bass + .29 * beat - .22 * h,
-      .33 + .46 * _mean + .45 * h + .27 * _stereo + .22 * d - .26 * v,
-      .21 + 1.19 * v + .46 * _tone + .27 * _mid - .46 * rhythm - .26 * _high,
+      1.13 * d + .47 * _bass + .36 * beat - .38 * h,
+      .32 + .44 * _mean + .38 * h + .25 * _stereo + .29 * d - .28 * v,
+      .21 +
+          1.19 * v +
+          .46 * _tone +
+          .27 * _mid -
+          .46 * rhythm -
+          .26 * _high +
+          .52 * _sat(1 - 2.8 * beat - .95 * d),
       .20 +
           .54 * _stereo +
           .49 * h +
@@ -158,7 +171,7 @@ class Continuum {
           .36 * (1 - h) -
           .26 * v -
           .42 * beat,
-      .12 + .88 * h + .55 * rhythm + .41 * _high + .43 * tension + .2 * _air,
+      .09 + .69 * h + .48 * rhythm + .31 * _high + .43 * tension + .19 * _air,
     ];
   }
 
@@ -323,11 +336,11 @@ class Continuum {
         !_manual &&
         (world == World.fractal || world == World.prism);
     final glide = flying
-        ? .42 *
+        ? .21 *
               _sat((music.drive - .39) * 2.55 + .3 * _pulse + .62 * _release) *
               (1 - .8 * _strain)
         : 0.0;
-    final tau = k * (1.22 - .43 * music.change) / (1 + 2.6 * _release);
+    final tau = k * (1.22 - .32 * music.change) / (1 + .75 * _release);
     for (final w in World.values) {
       final target = w == world
           ? 1 - glide
@@ -356,28 +369,54 @@ class Continuum {
       dt,
       .105 * k,
     );
-    final brake = (1 - .63 * _strain * _strain * c.dropFx);
+    // Loud pads are not a fast passage. Reserve scale for sustained rhythmic
+    // activity and let single attacks excite the membrane, never the camera.
+    final pace = _sat(
+      (music.drive - .27) * 1.6 + .51 * _pulse + .26 * _air - .10,
+    );
+    _activity = _approach(_activity, pace, dt, 1.15);
+    _bloom = max(_release, _bloom * exp(-dt / 1.85));
+    final room = .05 + .64 * _activity * (1 - .68 * _strain * c.dropFx);
+    final target = c.mode == Mode.adaptive && !_manual
+        ? _sat(room + 1.52 * _bloom)
+        : 1.0;
+    _opening = _cold && c.mode != Mode.adaptive
+        ? 1
+        : _approach(
+            _opening,
+            target,
+            dt,
+            target > _opening ? 1.08 / (1 + 3.3 * _bloom) : 1.9,
+          );
+    _gliss = _approach(_gliss, a.slide, dt, a.slide == 0 ? .34 : .09);
+    // Integrate limited speeds. Neither a slider nor a scene weight can
+    // retroactively scale distance already travelled. Roll is a bounded sway.
+    final brake = 1 - .58 * _strain * _strain * c.dropFx;
     final surge =
         _release *
-        switch (drop) {
-          Drop.overdrive => 6.4,
-          Drop.collapse => 5.2,
-          Drop.dimension => 3.3,
-          _ => 2.5,
-        };
-    final speed = _motor * brake + surge;
-    // Even the quieter light/gravity responses get a Prism launch. Do not
-    // steer the silk clock with these impulses: it should keep its inertia.
-    travel += dt * (speed + weights[World.prism.index] * _release * 2.1);
-    flight +=
-        dt *
-        (speed + (drop == Drop.collapse ? 2.7 * _release : 0)) *
-        (.16 +
-            3.04 * weights[World.velocity.index] +
-            .31 * weights[World.prism.index]);
+        (drop == Drop.overdrive
+            ? 2.3
+            : drop == Drop.collapse
+            ? 1.9
+            : 1.25);
+    final drive = _motor * (.24 + .76 * _activity) * brake + surge;
+    final lane =
+        .16 +
+        1.65 * weights[World.velocity.index] +
+        .19 * weights[World.prism.index];
+    _flightRate = _approach(_flightRate, min(3.6, drive * lane), dt, .44);
+    _zoomRate = _approach(
+      _zoomRate,
+      min(3.2, drive + weights[World.prism.index] * _release),
+      dt,
+      .22,
+    );
+    travel += dt * c.speed * _zoomRate;
+    flight += dt * c.speed * _flightRate;
+    _roll = _approach(_roll, c.roll * .16 * sin(.39 * _drift), dt, .52);
     silk +=
         dt * (.14 + .24 * _mid + .15 * _mean + .09 * _stereo + .16 * _release);
-    time += dt * (.21 + .64 * _mean + .34 * music.detail + .34 * surge);
+    time += dt * (.13 + .34 * _mean + .18 * music.detail + .14 * surge);
     _drift += dt * (.052 + .49 * music.change + .34 * _pulse + .18 * _stereo);
     _fold +=
         dt *
@@ -443,6 +482,9 @@ class Continuum {
       _breath,
       _ripple,
       _wave,
+      _opening,
+      _roll,
+      _gliss,
     ];
   }
 }

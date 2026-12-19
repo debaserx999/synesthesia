@@ -9,7 +9,34 @@ void check(bool ok, String message) {
   if (!ok) throw StateError(message);
 }
 
+void slides() {
+  final a = AudioAnalyzer();
+  final pcm = ByteData(4096);
+  for (final slope in [0.0, 1.0, -1.0]) {
+    a.reset();
+    double phase = 0, sum = 0;
+    for (int n = 0; n < 24; n++) {
+      for (int i = 0; i < 1024; i++) {
+        final hz = 520 + slope * 7 * (n + i / 1024);
+        phase += 2 * math.pi * hz / 48000;
+        final value = (14000 * math.sin(phase)).round();
+        pcm.setInt16(4 * i, value, Endian.little);
+        pcm.setInt16(4 * i + 2, -value, Endian.little);
+      }
+      a.add(pcm.buffer.asUint8List());
+      sum += a.take().slide;
+    }
+    check(
+      slope == 0 ? sum == 0 : sum * slope > 3,
+      'incorrect slide $slope: $sum',
+    );
+  }
+  a.add(Uint8List(8192));
+  check(a.take().slide == 0, 'stale pitch contour');
+}
+
 void descriptors() {
+  slides();
   final analyzer = AudioAnalyzer();
   final random = math.Random(9);
   final pcm = ByteData(4096);

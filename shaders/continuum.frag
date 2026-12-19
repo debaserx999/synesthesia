@@ -46,6 +46,9 @@ uniform float uFold;
 uniform float uBreath;
 uniform float uRipple;
 uniform float uWave;
+uniform float uOpening;
+uniform float uRoll;
+uniform float uSlide;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -69,8 +72,8 @@ vec3 dye(float s) {
     return mix(ink,accent(),sat(uSpread*smoothstep(.04,.89,-sin(s+.74))));
 }
 vec2 orbit(float z) {
-    return vec2(.83,.56)*sin(z*vec2(.51,.37)+vec2(1.7,4.6)*uSeed)
-         + vec2(.52,.41)*cos(z*vec2(.24,.58)+vec2(.21,2.2));
+    return vec2(.28,.19)*sin(z*vec2(.51,.37)+vec2(1.7,4.6)*uSeed)
+         + vec2(.15,.13)*cos(z*vec2(.24,.58)+vec2(.21,2.2));
 }
 
 // Continuous polar folding: blending the projected wave, not taking modulo
@@ -79,8 +82,11 @@ vec4 field(vec3 p, mat2 hinge, mat2 tilt, float fold, float evolve, float sheet)
     float z=p.z;
     if (uVelocity>.0001) p.xy-=uVelocity*orbit(z);
     float rad=length(p.xy);
-    float a=atan(p.y,p.x+.000001)+.16*z+.22*sin(1.34*z+.3*uTime);
-    a+=uVelocity*(.44*sin(z*.43)-.18*z)+uPrism*.14*sin(3.*z-uTime);
+    // Twist by LOCAL depth. A change of lane weight must never rotate the
+    // structure proportionally to the distance travelled since startup.
+    float localZ=z-uFlight;
+    float a=atan(p.y,p.x+.000001)+.16*localZ+.034*sin(.43*z+.2*uTime);
+    a+=uVelocity*(.062*sin(z*.3)-.18*localZ)+uPrism*.03*sin(.58*z-.36*uTime);
     float sector=pi/fold;
     float lobe=abs(mod(a+sector,2.*sector)-sector);
     float next=pi/(fold+3.);
@@ -164,9 +170,7 @@ vec3 vault(vec2 uv,float film,float phase,float relief) {
     float z=uFlight;
     vec2 eye=uVelocity*orbit(z);
     vec2 forward=(uVelocity*orbit(z+3.4)-eye)/3.4;
-    vec2 ray=spin(.084*uTime+.21*sin(.37*uTime+phase)+uVelocity*.49*sin(.3*z)+.16*sin(uDrift))*uv;
-    ray*=.55+.23*uVelocity+.066*uWidth+.025*uBeat;
-    ray+=uFractal*.086*vec2(sin(.74*uDrift),cos(.86*uFold));
+    vec2 ray=(.60+.105*uVelocity+.021*uWidth)*uv;
     vec3 ro=vec3(eye,z),rd=normalize(vec3(ray+forward,1.));
     float t=.095, glow=0., steps=0., eps=.001;
     vec4 h=vec4(0.);
@@ -251,12 +255,12 @@ vec3 vault(vec2 uv,float film,float phase,float relief) {
     }
     vec2 origin=ray+forward-uVelocity*(orbit(z+6.4)-eye)/6.4;
     float d=dot(origin,origin);
-    c+=(edge()+.26)*(.004+.005*uBass+.023*uVelocity)/(.004+.007*uVelocity+d);
+    c+=(edge()+.21)*(.002+.0025*uBass+.008*uVelocity)/(.009+.009*uVelocity+d);
     // Prism's log-polar folds follow the same chamber as the 3D mirror faces.
     if(uPrism>.001) {
         float rad=max(.0001,length(uv));
-        float zoom=log(rad)-.265*uTravel-.028*uBeat;
-        float ang=atan(uv.y,uv.x+.000001)+.37*sin(.22*uTime)+.14*sin(2.*zoom+.32*uTime);
+        float zoom=log(rad)-.265*uTravel;
+        float ang=atan(uv.y,uv.x+.000001)+.024*sin(2.*zoom+.16*uTime);
         float wedge=pi/fold;
         float other=pi/(fold+2.);
         float next=abs(mod(ang+other,2.*other)-other);
@@ -431,8 +435,64 @@ vec3 ejecta(vec3 under,vec2 p,float age,float seed,float gain) {
     return mix(under,paint,coverage)+(ink+.23)*gloss*fade*gain;
 }
 
+// A single finite shell in logarithmic polar coordinates. Each turn ends at
+// exactly the next turn's beginning. Model the folded lip, fine ribs and the
+// reflection in the membrane in the same coordinates, including during bloom.
+vec3 nacre(vec2 p, float radius, out float relief) {
+    vec2 v=(p+vec2(.075,-.026)*radius)/radius;
+    float unfurl=.5+.5*sin(.68*uBreath+.38*uSilk+2.1*uShape);
+    v.x*=.94-.23*unfurl;
+    v.y*=.95+.23*unfurl;
+    v.y+=.26*uSlide*sin(3.4*v.x+.8)*exp(-2.*dot(v,v));
+    float a=atan(v.y,v.x+.000001)+pi;
+    float r=length(v);
+    float pixel=2./(uSize.y*radius);
+    float breath=sin(uBreath*.88+uSeed*3.);
+    float pitch=.137+.026*breath+.026*uFractal;
+    vec3 light=vec3(0.);
+    relief=0.;
+    for (int i=0;i<4;++i) {
+        float arc=a+float(i)*tau;
+        float s=arc-1.37;
+        float rho=.73*exp(-pitch*s);
+        float lift=uRipple*cos(2.6*s)+uWave*sin(2.6*s);
+        float gate=smoothstep(0.,1.84,s)*(1.-smoothstep(15.,22.,s));
+        float bend=sin(s*1.8-.64*uSilk)+.63*sin(.9*s+.41*uTime+uSeed*tau);
+        float phase=(9.+floor(4.*uSeed))*s+.95*bend+.55*sin(2.2*s+.47*uTime)+.66*uSlide;
+        float petal=.5+.5*cos(phase);
+        float crest=pow(petal,.6+.83*uFractal);
+        float tilt=sin(.87*s+.47*uBreath+.7*bend);
+        float core=rho*(1.+.107*bend+.072*lift+(.026+.09*unfurl)*sin(phase+.5*tilt));
+        float width=rho*(.095+.18*crest+.073*tilt+.074*lift+.065*uMid+.042*uChroma+.065*unfurl)*gate;
+        float dist=r-core;
+        float h=dist/max(width,pixel);
+        float edgeD=abs(dist)-width;
+        float face=1.-smoothstep(-pixel,pixel,edgeD);
+        float q=clamp(h,-1.,1.);
+        float fold=phase+.87*sin(phase+.74*tilt)+q*(2.1+1.2*tilt)+.8*bend;
+        float streak=.5+.5*cos(fold);
+        float pearl=.5+.5*sin(2.*q+tilt+.55*sin(phase));
+        float aa=smoothstep(2.,17.,width/pixel);
+        float groove=sin(34.*q+3.*sin(fold)+4.*s);
+        float fibre=aa*pow(.5+.5*groove,5.);
+        float pulse=.5+.5*cos(.97*s-1.7*uSilk+2.*q);
+        float shine=pow(streak,8.)*(.09+.53*pearl)+.37*pow(pearl,10.);
+        float veil=.026+.09*sq(streak)+.16*fibre*(.24+pearl)+shine;
+        float glint=line(edgeD,.55*pixel+.0025*rho)+.16*line(edgeD,3.*pixel+.014*rho);
+        float thread=line(dist-.62*width*sin(fold*.49+.6*uTime),pixel*.62+.001);
+        vec3 pigment=dye(.75*s+.96*tilt+.88*q+.6*uTime);
+        vec3 rim=mix(pigment,edge()+.17,.48+.33*crest);
+        float spark=pow(pulse,6.)*(uBeat+.7*uFlux+1.2*abs(uSlide));
+        float lamp=.42+.43*crest+.67*sq(pulse)+1.26*spark;
+        float depth=gate*smoothstep(.035,.22,rho);
+        light+=depth*lamp*((pigment+.055)*face*veil+rim*(glint*(.26+.69*pearl)+.12*thread));
+        relief=max(relief,depth*face*(.32+.68*streak));
+    }
+    return light;
+}
+
 void main() {
-    vec2 uv=(2.*FlutterFragCoord().xy-uSize)/uSize.y;
+    vec2 uv=spin(uRoll)*((2.*FlutterFragCoord().xy-uSize)/uSize.y);
     float phase=uSeed*tau;
     float film=uFilament+uChroma;
     float t=.61*uTravel+.37*uTime+phase;
@@ -440,48 +500,61 @@ void main() {
     float gravity=event(7.)*uRelease;
     float dimension=event(4.)*uRelease;
     float r=length(uv);
-    vec2 p=uv*(1.+.29*uTension*uTension-.32*implosion-.29*dimension);
-    p=spin(.48*implosion*exp(-r*r)+.33*gravity*sin(3.*r))*p;
-    vec2 well=vec2(.37*sin(.55*t),.21*cos(.77*t));
-    vec2 satellite=vec2(.84*cos(.69*t),.48*sin(.74*t));
-    p=bend(p,satellite,.061*uVoid,.94*uVoid);
-    p=bend(p,well,.095*uVoid,.36*uVoid+.68*gravity);
-    p+=.052*dimension*sin(p.yx*6.+t);
-    if(uAge<2.55 && uChroma>.0001) {
-        // Displace the liquid itself, not just the colour on its surface.
-        vec2 delta=uv-sourceOfInk(uOrigin);
-        float front=1.3*(1.-exp(-2.35*uAge));
-        float wave=line(length(delta)-front,.31)*front*exp(-1.37*uAge);
-        p-=.38*uFx*uChroma*wave*spin(.54)*delta;
-    }
-    // As the vault flattens, unroll its sectors onto curved coordinates.
-    float bridge=4.*film*(1.-film);
-    p=spin(bridge*(.71*sin(uSilk*.8+phase)+1.28*exp(-1.3*r*r)))*p;
-    p.y+=bridge*.185*sin(3.*p.x+uSilk);
-    vec4 silk=vec4(0.);
-    if(film>.0001) {
-        float a=atan(p.y,p.x+.000001);
-        float pleat=sin((4.+floor(3.*uSeed))*a+uFold+.52*r);
-        p=spin(.13*bridge*pleat)*p;
-        silk=fabric(p,film,phase);
-        p*=1.+bridge*.13*(silk.w-.45);
-    }
+    // Open from the ridges, not by scaling a fullscreen picture. The shell
+    // remains a stable point of fixation until the music fills the frame.
+    float open=smoothstep(.17,.94,uOpening);
+    float radius=.62+.24*uOpening+.42*open+.022*sin(uBreath)+.024*uRipple;
+    float relief=0.;
+    vec3 shell=vec3(0.);
+    if (open<1. && r<2.2*radius) shell=nacre(uv,radius,relief);
+    float membrane=1.-smoothstep(.39,.97,open);
+    vec3 haze=(base()+.034)*.024*exp(-3.*r*r/(radius*radius));
     vec3 c=vec3(0.);
-    if(film<.9999) c=vault(p,film,phase,silk.w);
-    if(uVoid>.0001) {
-        float d=length(uv-well);
-        c*=1.-.67*uVoid;
-        c+=uVoid*(corona(uv-well,t)+.52*corona((uv-satellite)*2.25,-t));
-        c*=mix(1.,smoothstep(.155,.26,d)*smoothstep(.043,.115,length(uv-satellite)),uVoid);
+    float aperture=.17+.42*open+1.7*open*open+.16*relief;
+    float window=smoothstep(.0,.75,open)*mix(1.-smoothstep(.58*aperture,aperture,r),1.,smoothstep(.82,1.,open));
+    if (window>0.) {
+        vec2 p=uv*(1.+.055*uTension*uTension-.055*implosion-.034*dimension);
+        p*=1.+.13*membrane*relief;
+        vec2 well=vec2(.37*sin(.55*t),.21*cos(.77*t));
+        vec2 satellite=vec2(.84*cos(.69*t),.48*sin(.74*t));
+        p=bend(p,satellite,.061*uVoid,.94*uVoid);
+        p=bend(p,well,.095*uVoid+.032*gravity,.36*uVoid);
+        p+=.019*dimension*sin(p.yx*6.+t);
+        if(uAge<2.55 && uChroma>.0001) {
+            // Displace the liquid itself, not just the colour on its surface.
+            vec2 delta=uv-sourceOfInk(uOrigin);
+            float front=1.3*(1.-exp(-2.35*uAge));
+            float wave=line(length(delta)-front,.31)*front*exp(-1.37*uAge);
+            p-=.38*uFx*uChroma*wave*spin(.54)*delta;
+        }
+        // As the vault flattens, unroll its sectors onto curved coordinates.
+        float bridge=4.*film*(1.-film);
+        p.y+=bridge*.085*sin(3.*p.x+uSilk);
+        vec4 silk=vec4(0.);
+        if(film>.0001) {
+            float a=atan(p.y,p.x+.000001);
+            float pleat=sin((4.+floor(3.*uSeed))*a+uFold+.52*r);
+            p=spin(.038*bridge*pleat)*p;
+            silk=fabric(p,film,phase);
+            p*=1.+bridge*.13*(silk.w-.45);
+        }
+        if(film<.9999) c=vault(p,film,phase,silk.w);
+        if(uVoid>.0001) {
+            float d=length(uv-well);
+            c*=1.-.67*uVoid;
+            c+=uVoid*(corona(uv-well,t)+.52*corona((uv-satellite)*2.25,-t));
+            c*=mix(1.,smoothstep(.155,.26,d)*smoothstep(.043,.115,length(uv-satellite)),uVoid);
+        }
+        if(film>.0001) {
+            // The same ridge that bends the solid is the moving boundary of
+            // its new material. Expose the creases first, then open the gaps.
+            float boundary=.68-.43*silk.w+.074*sin(4.*p.x+3.*p.y+.67*uSilk);
+            float coat=smoothstep(boundary-.15,boundary+.15,film);
+            c=mix(c,silk.rgb*(1.+bridge*min(c,vec3(1.))),coat);
+            c+=edge()*.19*bridge*line(film-boundary,.024);
+        }
     }
-    if(film>.0001) {
-        // The same ridge that bends the solid is the moving boundary of
-        // its new material. Expose the creases first, then open the gaps.
-        float boundary=.68-.43*silk.w+.074*sin(4.*p.x+3.*p.y+.67*uSilk);
-        float coat=smoothstep(boundary-.15,boundary+.15,film);
-        c=mix(c,silk.rgb*(1.+bridge*min(c,vec3(1.))),coat);
-        c+=edge()*.19*bridge*line(film-boundary,.024);
-    }
+    c=c*window+(shell+haze)*membrane;
     float spray=(.12+1.19*uChroma+.84*event(2.))*uFx;
     if(uAge<2.55 && spray>.001) c=ejecta(c,uv,uAge,uOrigin,spray);
     float glint=event(6.)*uRelease;
@@ -489,7 +562,7 @@ void main() {
     float negative=event(5.)*uRelease*uDynamic;
     c=mix(c,vec3(dot(c,vec3(.299,.587,.114)))*1.4,negative);
     float contrast=1.-.47*uTension*uTension+.53*uRelease;
-    float gain=uIntensity*(.98+.41*uEnergy+.23*uBeat+.08*uDrive)*contrast;
+    float gain=uIntensity*(.98+.41*uEnergy+.06*uBeat+.08*uDrive)*contrast;
     c*=gain/(1.+.23*r*r);
     c=1.-exp(-max(c,vec3(0.)));
     fragColor=vec4(pow(c,vec3(.80)),1.);

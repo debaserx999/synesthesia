@@ -14,6 +14,8 @@ Config options({
   bool morph = true,
   bool dynamic = true,
   double fx = .8,
+  double speed = .35,
+  double roll = 0,
   Palette palette = Palette.automatic,
 }) => (
   pipeline: Pipeline.continuum,
@@ -24,6 +26,8 @@ Config options({
   intensity: 1.0,
   reactivity: .65,
   dropFx: fx,
+  speed: speed,
+  roll: roll,
   palette: palette,
   morph: morph,
   dynamicColor: dynamic,
@@ -104,7 +108,9 @@ void burst() {
     } else {
       check(x[27] > .65 && x[23] > .45, 'no short colour burst');
       check(
-        (s.travel - travel) / dt > 4 && (s.silk - silk) / dt < 1,
+        s.travel > travel &&
+            (s.travel - travel) / dt <= 1.121 &&
+            (s.silk - silk) / dt < 1,
         'coupled clocks',
       );
     }
@@ -116,6 +122,42 @@ void burst() {
     }
     check(s.eventAge < .2, 'missed first drop after reset');
   }
+}
+
+void stability() {
+  final s = Continuum(random: Random(6));
+  final still = options(mode: Mode.adaptive, speed: 0);
+  for (int i = 0; i < 360; i++) tick(s, vocal, still);
+  check(s.uniforms(vocal, still)[45] < .16, 'large on a sustained voice');
+  tick(s, drop, still);
+  check(s.uniforms(drop, still)[45] < .17, 'lone kick changed scale');
+  s.resetAudio();
+  build(s.music, .02);
+  for (int i = 0; i < 70; i++) tick(s, drop, still);
+  final burst = s.uniforms(drop, still);
+  check(burst[45] > .65 && s.music.drops == 1, 'no opening on release');
+  check(
+    s.travel == 0 && s.flight == 0 && burst[46] == 0 && s.silk > 0,
+    'camera not parked',
+  );
+  final full = options(pinned: World.velocity, speed: 1, roll: 1);
+  for (int i = 0; i < 600; i++) {
+    final t = s.travel, z = s.flight;
+    tick(s, drop, full);
+    check(
+      s.travel - t <= 3.201 * dt && s.flight - z <= 3.601 * dt,
+      'camera overspeed',
+    );
+    check(s.uniforms(drop, full)[46].abs() <= .16, 'unbounded roll');
+  }
+  final t = s.travel, z = s.flight;
+  for (int i = 0; i < 240; i++) tick(s, vocal, still);
+  check(
+    t == s.travel &&
+        z == s.flight &&
+        s.uniforms(vocal, still)[46].abs() < .0001,
+    'did not settle',
+  );
 }
 
 void shaderContract() {
@@ -132,7 +174,7 @@ void shaderContract() {
             'uEnergy uBeat uFlux uWidth uIntensity uVelocity uFractal uFilament '
             'uChroma uVoid uPrism uShape uSeed uTension uRelease uAge uOrigin '
             'uEvent uSpread uBaseR uBaseG uBaseB uEdgeR uEdgeG uEdgeB uAccentR '
-            'uAccentG uAccentB uFx uDynamic uDrive uDrift uFold uBreath uRipple uWave',
+            'uAccentG uAccentB uFx uDynamic uDrive uDrift uFold uBreath uRipple uWave uOpening uRoll uSlide',
     'shader ABI',
   );
   check(!text.contains('sampler2D'), 'unexpected input texture');
@@ -140,7 +182,7 @@ void shaderContract() {
   final mono = options(palette: Palette.monochrome);
   tick(s, vocal, mono);
   final x = s.uniforms(vocal, mono);
-  check(x.length == 45 && x.every((v) => v.isFinite), 'uniform packet');
+  check(x.length == 48 && x.every((v) => v.isFinite), 'uniform packet');
   check(x[27] == 0 && x[28] == x[29] && x[29] == x[30], 'monochrome');
   final fixed = options(dynamic: false, palette: Palette.crimson);
   tick(s, drop, fixed);
@@ -157,6 +199,7 @@ void main() {
   adaptive();
   morph();
   burst();
+  stability();
   shaderContract();
   print(
     'PASS: 10 min without cuts, fast changes, shuffle, interrupted morphs, '

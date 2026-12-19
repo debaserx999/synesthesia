@@ -30,6 +30,7 @@ class Envelope {
       brightness: smooth(_last.brightness, a.brightness, .08, .27),
       tonality: smooth(_last.tonality, a.tonality, .09, .27),
       density: a.density,
+      slide: a.slide,
       regularity: a.regularity,
       level: a.level,
       bpm: a.bpm,

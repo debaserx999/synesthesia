@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Only these scalars cross into the rendering isolate. [level] is unscaled
-/// stereo RMS. [bpm] is zero without a regular pulse; other values are 0..1.
+/// stereo RMS. [bpm] is zero without a regular pulse; [slide] is signed.
 class AudioFrame {
   const AudioFrame({
     this.bass = 0,
@@ -23,6 +23,7 @@ class AudioFrame {
     this.tonality = 0,
     this.regularity = 0,
     this.density = 0,
+    this.slide = 0,
   });
 
   final double bass, mids, high, energy, beat, flux, width, bpm, level;
@@ -37,6 +38,7 @@ class AudioFrame {
 
   /// Consistency of inter-beat intervals and recent rate of smaller attacks.
   final double regularity, density;
+  final double slide;
 }
 
 /// A single owner for capture and analysis. Start/stop are safe to repeat,
@@ -314,6 +316,7 @@ class AudioAnalyzer {
   final _left = Float64List(_n), _right = Float64List(_n);
   final _re = Float64List(_n), _im = Float64List(_n);
   final _prior = Float64List(_hop);
+  final _slides = _Slides();
   static final _cos = List.generate(_n, (k) => math.cos(2 * math.pi * k / _n));
   static final _sin = List.generate(
     _hop,
@@ -349,6 +352,7 @@ class AudioAnalyzer {
     _left.fillRange(0, _n, 0);
     _right.fillRange(0, _n, 0);
     _prior.fillRange(0, _hop, 0);
+    _slides.reset();
     _position = _used = _tick = 0;
     _lastBeat = _lastEvent = -100;
     _average = _beat = _bpm = 0;
@@ -407,6 +411,7 @@ class AudioAnalyzer {
     final rms = math.sqrt(total / (2 * _n));
     if (rms < .00012) {
       _prior.fillRange(0, _hop, 0);
+      _slides.reset();
       _beat = 0;
       _average *= .94;
       if (_tick - _lastBeat > 55) _forgetTempo();
@@ -494,6 +499,7 @@ class AudioAnalyzer {
           : ((.80 - spread / powerSum) / .70).clamp(0.0, 1.0),
       regularity: _regularity,
       density: _density,
+      slide: _slides.track(_prior, math.sqrt(mid)),
     );
   }
 
@@ -554,6 +560,61 @@ class AudioAnalyzer {
         }
       }
     }
+  }
+}
+
+/// Follow a few distinct partials, not the loudest bin from unrelated notes.
+/// Six consecutive hops with a coherent slope can bend a contour; they never
+/// trigger a cut. This is not an instrument or fundamental pitch classifier.
+class _Slides {
+  final _paths = <List<double>>[];
+  void reset() => _paths.clear();
+
+  double track(Float64List bins, double mid) {
+    final next = <List<double>>[];
+    double best = 0, slide = 0;
+    // 234–1875 Hz. Interpolate log magnitude around each local maximum.
+    for (int i = 10; i <= 80; i++) {
+      final amp = bins[i];
+      if (amp < .115 * mid + .00015 || amp <= bins[i - 1] || amp <= bins[i + 1])
+        continue;
+      final l = math.log((bins[i - 1] + 1e-12) / (amp + 1e-12));
+      final r = math.log((bins[i + 1] + 1e-12) / (amp + 1e-12));
+      if (l + r >= -1e-9) continue;
+      final pitch = 12 * math.log(i + .5 * (l - r) / (l + r)) / math.ln2;
+      int match = -1;
+      double distance = .96;
+      for (int j = 0; j < _paths.length; j++) {
+        final d = (pitch - _paths[j].last).abs();
+        if (d < distance) {
+          match = j;
+          distance = d;
+        }
+      }
+      final path = match < 0 ? <double>[] : _paths.removeAt(match);
+      next.add(path);
+      path.add(pitch);
+      if (path.length > 6) path.removeAt(0);
+      if (path.length < 6) continue;
+      final span = path.last - path.first;
+      if (span.abs() < .95) continue;
+      double length = 0;
+      int moving = 0;
+      for (int j = 1; j < path.length; j++) {
+        final d = path[j] - path[j - 1];
+        length += d.abs();
+        if (d * span.sign > .065) moving++;
+      }
+      final score = amp * span.abs();
+      if (moving >= 4 && span.abs() > .82 * length && score > best) {
+        best = score;
+        slide = (span / 2.6).clamp(-1.0, 1.0);
+      }
+    }
+    _paths
+      ..clear()
+      ..addAll(next);
+    return slide;
   }
 }
 

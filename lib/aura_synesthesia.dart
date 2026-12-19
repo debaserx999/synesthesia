@@ -47,6 +47,22 @@ const _dropFx = SliderOption(
   step: 1,
   unit: '%',
 );
+const _speed = SliderOption(
+  'aura_synesthesia.speed',
+  initial: 35,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
+const _roll = SliderOption(
+  'aura_synesthesia.roll',
+  initial: 0,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
 const _palette = ChoiceOption('aura_synesthesia.palette', initial: 'automatic');
 const _morph = SwitchOption('aura_synesthesia.morph', initial: true);
 const _dynamicColor = SwitchOption(
@@ -97,6 +113,8 @@ final class SynesthesiaWallpaper implements ShellSurface {
           intensity: _strength.watch(ref) / 100,
           reactivity: _reactivity.watch(ref) / 100,
           dropFx: _dropFx.watch(ref) / 100,
+          speed: _speed.watch(ref) / 100,
+          roll: _roll.watch(ref) / 100,
           palette: _named(Palette.values, _palette.watch(ref)),
           morph: _morph.watch(ref),
           dynamicColor: _dynamicColor.watch(ref),
@@ -216,6 +234,20 @@ final class SynesthesiaSettings implements ShellSettingsPage {
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
       SettingsRow(_reactivity, label: ru ? 'Отклик' : 'Reactivity'),
       SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
+      SettingsRow(
+        _speed,
+        label: ru ? 'Скорость полёта' : 'Travel speed',
+        description: ru
+            ? 'Continuum: при 0% нет полёта и приближения Prism. Материя продолжает реагировать на музыку.'
+            : 'Continuum: 0% stops travel and Prism zoom. The material still responds to music.',
+      ),
+      SettingsRow(
+        _roll,
+        label: ru ? 'Крен камеры' : 'Camera roll',
+        description: ru
+            ? 'Continuum: при 0% горизонт неподвижен даже на дропе.'
+            : 'Continuum: 0% keeps the horizon level even during drops.',
+      ),
       SettingsRow(
         _palette,
         label: ru ? 'Палитра' : 'Palette',
@@ -672,6 +704,16 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                             ),
                           ),
                       ],
+                    ),
+                    _Level(
+                      option: _speed,
+                      label: ru ? 'Полёт' : 'Travel',
+                      preview: (v) => engine.previewSpeed = v,
+                    ),
+                    _Level(
+                      option: _roll,
+                      label: ru ? 'Крен' : 'Roll',
+                      preview: (v) => engine.previewRoll = v,
                     ),
                     _Level(
                       option: _reactivity,
