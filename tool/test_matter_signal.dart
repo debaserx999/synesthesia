@@ -5,7 +5,39 @@ import '../lib/src/spatial.dart';
 import 'test_continuum.dart' show options, tick;
 import 'test_music.dart' show check;
 
+void backgroundFaults() {
+  final f = Continuum();
+  final c = options(
+    pipeline: Pipeline.dynamics,
+    pinned: World.velocity,
+    morph: false,
+  );
+  const strike = AudioFrame(level: .1, space: SpatialFrame(tick: 1));
+  const rest = AudioFrame(level: .1);
+  bool heardAccent = false;
+  for (int i = 0; i < 480; i++) {
+    tick(f, i % 9 == 0 || i % 9 == 2 ? strike : rest, c);
+    final v = f.uniforms(rest, c);
+    if (v[118] * v[121] * v[150] > .25) heardAccent = true;
+    if (i > 360) {
+      check(v[121] > .9 && v[150] == 0, 'continuous background cuts');
+    }
+  }
+  check(heardAccent, 'suppressed first accent');
+  final glass = options(
+    pipeline: Pipeline.dynamics,
+    pinned: World.rupture,
+    morph: false,
+  );
+  tick(f, strike, glass);
+  final v = f.uniforms(strike, glass);
+  check(v[113] == 1 && v[121] > .9, 'weakened Rupture');
+  for (int i = 0; i < 360; i++) tick(f, rest, c);
+  check(f.uniforms(rest, c)[150] > .99, 'failed to rearm after quiet');
+}
+
 void main() {
+  backgroundFaults();
   final s = Continuum();
   const hit = AudioFrame(level: .1, kick: 1, subBass: .9, pressure: 1);
   const hold = AudioFrame(level: .1);

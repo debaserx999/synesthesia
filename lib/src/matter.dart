@@ -15,6 +15,7 @@ class Matter {
   double _ram = 0, _closing = 0, _gear = 0, _ratchet = 0;
   double _slice = 0, _shatter = 0, _shear = 0, _pan = 0, _side = 0;
   double _chord = .5, _vault = 0, _chaos = 0;
+  double _faultBed = 0, _faultAccent = 1;
   double _mass = 0, _choir = 0, _broken = 0;
   final _notes = List.filled(12, 0.0);
 
@@ -77,6 +78,20 @@ class Matter {
       _unit((_rate - 2.3) / 4.1) * _unit((_jitter - .065) * 6.4),
       .52,
     );
+    // Continuous hi-hats can hold both signals high for entire phrases.
+    // Keep the leading edge and fresh accents, not the sustained offset.
+    // This never feeds back into the world score or Rupture itself.
+    final fault = _chaos * _unit(_shatter * 1.35);
+    _faultBed = follow(_faultBed, fault, 1.1);
+    // Leave isolated cuts untouched until a sustained bed actually forms.
+    final excess = (fault - 1.22 * _faultBed - .035) / .15;
+    final gate = _unit(max((.18 - _faultBed) / .12, excess));
+    final accent = gate * gate * (3 - 2 * gate);
+    _faultAccent = follow(
+      _faultAccent,
+      accent,
+      accent > _faultAccent ? .024 : .076,
+    );
     double sum = 0, centroid = 0, power = 0;
     for (int i = 0; i < 12; i++) {
       final x = _notes[i];
@@ -128,6 +143,7 @@ class Matter {
   // Only these hits actually advance the press. Loud sustained sub-bass and
   // rapid treble transients alone should not be mistaken for a working gear.
   double get hammering => _unit(_kicks * .64);
+  double get faultAccent => _faultAccent < .001 ? 0 : _faultAccent;
   List<double> get scores => [_mass, _choir, _broken];
   List<double> packetFor(bool suppressFractures) => [
     _unit(_closing * 1.48),

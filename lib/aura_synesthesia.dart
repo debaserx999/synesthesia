@@ -352,8 +352,8 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         _neon,
         label: ru ? 'Velocity · Неон' : 'Velocity · Neon',
         description: ru
-            ? 'Сила световых волн на полосах тоннеля. При нуле остаётся обычное свечение.'
-            : 'Light waves on the tunnel strips. Zero preserves the original glow.',
+            ? 'Яркость полос тоннеля. Между волнами они гаснут. При нуле полос нет.'
+            : 'Tunnel strip brightness. Strips go dark between waves. Zero turns them off.',
       ),
       SettingsRow(
         _details,
@@ -886,8 +886,8 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Text(
                         ru
-                            ? 'Грани — глубина Fractal. Детали — мелкий узор и осколки. Неон — пульсация полос Velocity. Полёт — параллакс и рывки.'
-                            : 'Facets sets Fractal depth. Detail controls patterns and shards. Neon pulses the Velocity strips. Flight controls parallax and surges.',
+                            ? 'Грани — глубина Fractal. Детали — мелкий узор и осколки. Неон — яркость полос Velocity (0% — выкл.). Полёт — параллакс и рывки.'
+                            : 'Facets sets Fractal depth. Detail controls patterns and shards. Neon sets Velocity strip brightness (0% = off). Flight controls parallax and surges.',
                         style: theme.text.base.copyWith(
                           fontSize: 11,
                           color: theme.colors.textSecondary,

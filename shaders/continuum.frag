@@ -151,6 +151,7 @@ uniform float uStrike0;
 uniform float uStrike1;
 uniform float uStrike2;
 uniform float uStrike3;
+uniform float uFaultAccent;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -376,8 +377,11 @@ vec3 vault(vec2 uv,float film,float phase,float relief) {
         vec4 distanceToPeak=abs(ages-arrival);
         vec4 waves=hits*(1.-smoothstep(vec4(0.),vec4(.074),distanceToPeak));
         float wave=max(max(waves.x,waves.y),max(waves.z,waves.w));
-        float power=(.52+.48*rId)*(.66*uImpact+4.1*wave);
-        mask*=mix(1.,.49+.22*uMass+.18*uHigh+power,uNeon);
+        // No always-on filaments: the local front powers the core, halo
+        // and crossbars together. The wall and reflections stay visible.
+        float lit=smoothstep(.014+.042*(1.-rId),.18,wave);
+        float power=lit*(.62+(.52+.48*rId)*(.66*uImpact+4.6*wave));
+        if(uDynamics>.5) mask*=uNeon>0. ? uNeon*power : 0.;
         c=mix(c,.145*c+mask*(.37+2.21*sq(rId))*(.49+1.2*pulse),uVelocity);
         c=mix(c,fog,1.-exp(-(.12-.097*max(uVelocity,.86*uThrust))*t*t));
     }
@@ -1266,7 +1270,8 @@ void main() {
         fieldMotion.z+=.43*front;
     }
     float solid=sat(uMonolith+uCathedral+uRupture);
-    float tear=uRupture+uChaos*uShatter*.16*(1.-solid)*uFx*(1.-uNacre);
+    float accentGate=mix(1.,uFaultAccent,uDynamics);
+    float tear=uRupture+accentGate*uChaos*uShatter*.16*(1.-solid)*uFx*(1.-uNacre);
     vec3 cut=vec3(uv,0.);
     if(tear>.0001) cut=fault(uv,tear);
     uv=cut.xy;

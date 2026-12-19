@@ -928,7 +928,9 @@ class Continuum {
         c.neon,
         ...dynamics.strikeAges,
         for (final hit in dynamics.strikes) hit * c.reactivity,
+        matter.faultAccent,
       ] else ...const <double>[
+        0,
         0,
         0,
         0,

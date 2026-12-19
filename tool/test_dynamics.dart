@@ -82,7 +82,7 @@ void controls() {
     for (int i = 0; i < 6; i++) tick(s, slam, c);
     final x = s.uniforms(slam, c);
     check(s.travel == 0 && s.flight == 0 && x[27] == 0, 'parked camera / mono');
-    check(x.length == 150 && x.every((v) => v.isFinite), 'packet');
+    check(x.length == 151 && x.every((v) => v.isFinite), 'packet');
     for (final i in [23, 134, 135, 136]) {
       check(fx == 0 ? x[i] == 0 : x[i] > .2, 'slider $fx uniform $i');
     }
@@ -126,9 +126,17 @@ void detailAndLight() {
     );
   }
   final muted = options(pipeline: Pipeline.dynamics, reactivity: 0);
-  check(s.uniforms(bed, muted).skip(146).every((h) => h == 0), 'muted wave');
+  check(
+    s.uniforms(bed, muted).getRange(146, 150).every((h) => h == 0),
+    'muted wave',
+  );
+  final dark = options(pipeline: Pipeline.dynamics, neon: 0);
+  check(s.uniforms(bed, dark)[141] == 0, 'neon off');
   s.resetAudio();
-  check(s.uniforms(bed, c).skip(146).every((h) => h == 0), 'stale wave');
+  check(
+    s.uniforms(bed, c).getRange(146, 150).every((h) => h == 0),
+    'stale wave',
+  );
   final shell = options(
     pipeline: Pipeline.dynamics,
     pinned: World.nacre,
