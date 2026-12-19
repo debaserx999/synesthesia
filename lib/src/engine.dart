@@ -37,6 +37,7 @@ class VisualEngine extends ChangeNotifier {
   double? previewIntensity, previewReactivity, previewDropFx;
   double? previewSpeed, previewFlightFx, previewRoll;
   double? previewDetails, previewTrails;
+  double? previewFacets, previewTexture, previewNeon;
 
   void attach(Object key, Config options) {
     final first = !running;
@@ -139,6 +140,7 @@ class VisualEngine extends ChangeNotifier {
     previewIntensity = previewReactivity = previewDropFx = null;
     previewSpeed = previewFlightFx = previewRoll = null;
     previewDetails = previewTrails = null;
+    previewFacets = previewTexture = previewNeon = null;
   }
 
   void select(World w) {
@@ -216,6 +218,9 @@ class VisualEngine extends ChangeNotifier {
       flightFx: previewFlightFx ?? config.flightFx,
       roll: previewRoll ?? config.roll,
       details: previewDetails ?? config.details,
+      facets: previewFacets ?? config.facets,
+      texture: previewTexture ?? config.texture,
+      neon: previewNeon ?? config.neon,
       trails: previewTrails ?? config.trails,
       palette: config.palette,
       morph: config.morph,

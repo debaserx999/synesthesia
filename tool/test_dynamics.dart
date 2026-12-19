@@ -82,7 +82,7 @@ void controls() {
     for (int i = 0; i < 6; i++) tick(s, slam, c);
     final x = s.uniforms(slam, c);
     check(s.travel == 0 && s.flight == 0 && x[27] == 0, 'parked camera / mono');
-    check(x.length == 139 && x.every((v) => v.isFinite), 'packet');
+    check(x.length == 150 && x.every((v) => v.isFinite), 'packet');
     for (final i in [23, 134, 135, 136]) {
       check(fx == 0 ? x[i] == 0 : x[i] > .2, 'slider $fx uniform $i');
     }
@@ -101,6 +101,45 @@ void controls() {
   check(
     s.world == World.nacre && s.drops == 0,
     'solo falsely triggered a drop',
+  );
+}
+
+void detailAndLight() {
+  final s = Continuum();
+  final c = options(
+    pipeline: Pipeline.dynamics,
+    pinned: World.velocity,
+    facets: .17,
+    texture: .46,
+    neon: .83,
+    reactivity: 1,
+  );
+  for (int i = 0; i < 60; i++) tick(s, bed, c);
+  for (int i = 0; i <= 15; i++) tick(s, i % 5 == 0 ? slam : bed, c);
+  final x = s.uniforms(bed, c);
+  check(x[139] == .17 && x[140] == .46 && x[141] == .83, 'material sliders');
+  final ages = x.sublist(142, 146)..sort();
+  for (int i = 0; i < 4; i++) {
+    check(
+      (ages[i] - 5 * i * dt).abs() < 1e-6 && x[146 + i] > .8,
+      'cut off wave',
+    );
+  }
+  final muted = options(pipeline: Pipeline.dynamics, reactivity: 0);
+  check(s.uniforms(bed, muted).skip(146).every((h) => h == 0), 'muted wave');
+  s.resetAudio();
+  check(s.uniforms(bed, c).skip(146).every((h) => h == 0), 'stale wave');
+  final shell = options(
+    pipeline: Pipeline.dynamics,
+    pinned: World.nacre,
+    speed: 0,
+    morph: false,
+  );
+  for (int i = 0; i < 180; i++) tick(s, vocal, shell);
+  final pose = s.uniforms(vocal, shell);
+  check(
+    pose[123] > .99 && pose[127] == 0 && pose[132] > 3,
+    'locked shell stalled',
   );
 }
 
@@ -189,6 +228,7 @@ void main() {
     for (final morph in [true, false]) sceneStability(fps, morph);
   }
   controls();
+  detailAndLight();
   rhythm();
   print(
     'PASS: Dynamics, partial returns, sustained bass, vacuum, spacing, sliders',

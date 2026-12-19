@@ -78,6 +78,30 @@ const _details = SliderOption(
   step: 1,
   unit: '%',
 );
+const _facets = SliderOption(
+  'aura_synesthesia.facets',
+  initial: 45,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
+const _texture = SliderOption(
+  'aura_synesthesia.texture',
+  initial: 65,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
+const _neon = SliderOption(
+  'aura_synesthesia.neon',
+  initial: 80,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
 const _trails = SliderOption(
   'aura_synesthesia.trails',
   initial: 100,
@@ -141,6 +165,9 @@ final class SynesthesiaWallpaper implements ShellSurface {
           flightFx: _flightFx.watch(ref) / 100,
           roll: _roll.watch(ref) / 100,
           details: _details.watch(ref) / 100,
+          facets: _facets.watch(ref) / 100,
+          texture: _texture.watch(ref) / 100,
+          neon: _neon.watch(ref) / 100,
           trails: _trails.watch(ref) / 100,
           palette: _named(Palette.values, _palette.watch(ref)),
           morph: _morph.watch(ref),
@@ -306,6 +333,27 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         description: ru
             ? 'Управляет силой цветового взрыва Supernova и затуханием света при резком обрыве звука.'
             : 'Controls the Supernova colour burst and how much light recedes when the sound cuts out.',
+      ),
+      SettingsRow(
+        _facets,
+        label: ru ? 'Fractal · Грани' : 'Fractal · Facets',
+        description: ru
+            ? 'От крупных форм до четырёх вложенных уровней. Не меняет разрешение.'
+            : 'From large shapes to four nested levels. Does not change resolution.',
+      ),
+      SettingsRow(
+        _texture,
+        label: ru ? 'Мелкие детали' : 'Fine detail',
+        description: ru
+            ? 'Блики, волокна, гравировка и летящие осколки. Не меняет надломы Rupture.'
+            : 'Highlights, fibres, engraving and flying shards. Leaves Rupture fractures intact.',
+      ),
+      SettingsRow(
+        _neon,
+        label: ru ? 'Velocity · Неон' : 'Velocity · Neon',
+        description: ru
+            ? 'Сила световых волн на полосах тоннеля. При нуле остаётся обычное свечение.'
+            : 'Light waves on the tunnel strips. Zero preserves the original glow.',
       ),
       SettingsRow(
         _details,
@@ -785,6 +833,21 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       ],
                     ),
                     _Level(
+                      option: _facets,
+                      label: ru ? 'Грани' : 'Facets',
+                      preview: (v) => engine.previewFacets = v,
+                    ),
+                    _Level(
+                      option: _texture,
+                      label: ru ? 'Детали' : 'Detail',
+                      preview: (v) => engine.previewTexture = v,
+                    ),
+                    _Level(
+                      option: _neon,
+                      label: ru ? 'Неон' : 'Neon',
+                      preview: (v) => engine.previewNeon = v,
+                    ),
+                    _Level(
                       option: _details,
                       label: ru ? 'Фон' : 'Background',
                       preview: (v) => engine.previewDetails = v,
@@ -823,8 +886,8 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Text(
                         ru
-                            ? 'Скорость — движение вперёд. Полёт — параллакс и рывки. Отклик — давление баса и ритм. Дропы — цветовой взрыв и затухание в паузах.'
-                            : 'Speed sets forward travel. Flight controls parallax and surges. Reactivity follows bass pressure and rhythm. Drop FX controls colour bursts and dimming in breaks.',
+                            ? 'Грани — глубина Fractal. Детали — мелкий узор и осколки. Неон — пульсация полос Velocity. Полёт — параллакс и рывки.'
+                            : 'Facets sets Fractal depth. Detail controls patterns and shards. Neon pulses the Velocity strips. Flight controls parallax and surges.',
                         style: theme.text.base.copyWith(
                           fontSize: 11,
                           color: theme.colors.textSecondary,

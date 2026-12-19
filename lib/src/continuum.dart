@@ -84,6 +84,9 @@ typedef Config = ({
   double speed,
   double roll,
   double details,
+  double facets,
+  double texture,
+  double neon,
   double flightFx,
   double trails,
   Palette palette,
@@ -104,6 +107,9 @@ const Config defaults = (
   speed: .35,
   roll: 0.0,
   details: .8,
+  facets: .45,
+  texture: .65,
+  neon: .8,
   flightFx: 1.0,
   trails: 1.0,
   palette: Palette.automatic,
@@ -310,8 +316,22 @@ class Continuum {
     final scores = _affinity();
     final extended = c.pipeline != Pipeline.momentum;
     final expression = c.pipeline.expressive;
+    final physical = c.pipeline == Pipeline.dynamics;
     if (extended) scores.addAll(matter.scores);
-    if (expression) {
+    if (physical) {
+      // Enter on clear harmonic evidence; softer syllables may sustain a
+      // phrase that's already visible, but don't start one on their own.
+      final onset = world == World.nacre ? 0.0 : .32 + .39 * _motion;
+      scores.add(
+        .12 +
+            _vocal * (2.44 + .96 * _lead + .42 * music.voice) -
+            .91 * _motion -
+            .46 * dynamics.mass -
+            .28 * _air -
+            onset,
+      );
+      _phraseScores(scores, dt);
+    } else if (expression) {
       // Sustained melodic evidence, not an absence of bass. A quiet pad
       // should not make the same sculpture appear across every track.
       scores.add(
@@ -321,8 +341,6 @@ class Continuum {
             .29 * _air,
       );
     }
-    final physical = c.pipeline == Pipeline.dynamics;
-    if (physical) _phraseScores(scores, dt);
     final mask = c.pipeline.adaptiveMask(c.enabledMask);
     bool allowed(World w) => worlds.contains(w) && mask & (1 << w.index) != 0;
     for (final w in worlds) {
@@ -585,19 +603,34 @@ class Continuum {
           (_singing
               ? melody.vocal > .048 && melody.vowelMotion > .065
               : melody.vocal > .145 && melody.vowelMotion > .37 && _lead > .38);
-      _vocal = _approach(
-        _vocal,
-        _singing ? _sat(.38 + 1.85 * melody.vocal) : 0,
-        dt,
-        _singing ? .16 : .36,
-      );
-      // Confidence controls expression, not the clock. The strict gate is
-      // still useful for choosing the world, never for freezing its pose.
+      if (physical) {
+        // Top partials disappear between syllables. Integrate their evidence
+        // before thresholding instead of voting on each hop independently.
+        final voice = a.level > Director.threshold
+            ? _sat(6 * melody.vocal + .95 * melody.vowelMotion) *
+                  _sat((_lead - .15) * 3.6)
+            : 0.0;
+        _vocal = _approach(_vocal, voice, dt, voice > _vocal ? .78 : 1.95);
+      } else {
+        _vocal = _approach(
+          _vocal,
+          _singing ? _sat(.38 + 1.85 * melody.vocal) : 0,
+          dt,
+          _singing ? .16 : .36,
+        );
+      }
+      // Keep the sculpture in motion in Locked even without vocal evidence.
       final phrasing = _sat(
         .5 * _lead + .32 * music.voice + .54 * melody.vocal,
       );
-      final response = _sat(.21 + .60 * phrasing + .65 * _vocal);
-      _phraseTime += dt * (.48 + .96 * phrasing + .81 * _vocal);
+      final response = _sat(
+        (physical ? .52 : .21) + .60 * phrasing + .65 * _vocal,
+      );
+      _phraseTime +=
+          dt *
+          (physical
+              ? 1.02 + 1.14 * phrasing + .72 * _vocal + .53 * _foldHit
+              : .48 + .96 * phrasing + .81 * _vocal);
       // The tracker updates at FFT hops. A note handoff isn't a teleport:
       // integrate the shape on the frame clock, with a strict slew limit.
       double follow(double x, double y, double tau, double limit) =>
@@ -890,7 +923,30 @@ class Continuum {
         dynamics.nova * c.dropFx,
         dynamics.front,
         dynamics.vacuum * c.dropFx,
-      ] else ...const <double>[0, 0, 0, 0, 0, 0],
+        c.facets,
+        c.texture,
+        c.neon,
+        ...dynamics.strikeAges,
+        for (final hit in dynamics.strikes) hit * c.reactivity,
+      ] else ...const <double>[
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+      ],
     ];
   }
 }

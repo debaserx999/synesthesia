@@ -15,6 +15,11 @@ class Dynamics {
   double _hit = 0, _cooldown = 0, _pending = 0, _lastFlux = 0;
   double _weight = 0, _held = 0, _void = 0, _stale = 0;
   double impact = 0, mass = 0, vacuum = 0, rush = 0, fracture = 0;
+  // Four fronts cover the full trip to the eye even at 76 ms spacing.
+  // A softer hit must not cut off a louder wave already in flight.
+  final strikeAges = List<double>.filled(4, 1);
+  final strikes = List<double>.filled(4, 0);
+  int _nextStrike = 0;
   double age = 10, _power = 0;
   int drops = 0;
 
@@ -117,6 +122,14 @@ class Dynamics {
     }
     age += dt;
     final live = _stale < .14;
+    for (int i = 0; i < strikes.length; i++) {
+      strikeAges[i] = min(1.0, strikeAges[i] + dt);
+    }
+    if (_hit > 0) {
+      strikeAges[_nextStrike] = 0;
+      strikes[_nextStrike] = _hit;
+      _nextStrike = (_nextStrike + 1) % strikes.length;
+    }
     impact = max(_hit, impact * exp(-dt / .105));
     _hit = 0;
     mass = _ease(mass, live ? _weight : 0, dt, live ? .052 : .22);
