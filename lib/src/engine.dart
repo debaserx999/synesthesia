@@ -38,7 +38,8 @@ class VisualEngine extends ChangeNotifier {
   bool get running => _views.isNotEmpty;
   Config config = defaults;
   double? previewIntensity, previewReactivity, previewDropFx;
-  double? previewSpeed, previewRoll, previewDetails;
+  double? previewSpeed, previewFlightFx, previewRoll;
+  double? previewDetails, previewTrails;
 
   void attach(Object key, Config options) {
     final first = !running;
@@ -143,7 +144,8 @@ class VisualEngine extends ChangeNotifier {
     _captureError = _renderError = null;
     _audio = const AudioFrame();
     previewIntensity = previewReactivity = previewDropFx = null;
-    previewSpeed = previewRoll = previewDetails = null;
+    previewSpeed = previewFlightFx = previewRoll = null;
+    previewDetails = previewTrails = null;
   }
 
   void _target(World w) {
@@ -215,8 +217,10 @@ class VisualEngine extends ChangeNotifier {
         reactivity: previewReactivity ?? config.reactivity,
         dropFx: previewDropFx ?? config.dropFx,
         speed: previewSpeed ?? config.speed,
+        flightFx: previewFlightFx ?? config.flightFx,
         roll: previewRoll ?? config.roll,
         details: previewDetails ?? config.details,
+        trails: previewTrails ?? config.trails,
         palette: config.palette,
         morph: config.morph,
         dynamicColor: config.dynamicColor,

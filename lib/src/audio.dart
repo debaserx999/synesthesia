@@ -29,6 +29,7 @@ class AudioFrame {
     this.slide = 0,
     this.space = const SpatialFrame(),
     this.pressure = 0,
+    this.period = 0,
     this.kick = 0,
   });
 
@@ -46,7 +47,7 @@ class AudioFrame {
   final double regularity, density;
   final double slide;
   final SpatialFrame space;
-  final double pressure, kick;
+  final double pressure, period, kick;
 }
 
 /// A single owner for capture and analysis. Start/stop are safe to repeat,
@@ -522,6 +523,7 @@ class AudioAnalyzer {
     return AudioFrame(
       space: spatial,
       pressure: _rhythm.strength,
+      period: _rhythm.period,
       kick: updated ? math.max(_frame.kick, _rhythm.kick) : _rhythm.kick,
       bass: bass,
       subBass: .22 * bass + .78 * support,

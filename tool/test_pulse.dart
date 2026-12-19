@@ -31,13 +31,22 @@ void main() {
     check(p.strength == 0, 'steady bass and periodic highs are not kicks');
   }
   final c = Continuum();
-  const pressure = AudioFrame(level: .1, pressure: 1);
+  const pressure = AudioFrame(
+    level: .1,
+    pressure: 1,
+    bass: .8,
+    high: .8,
+    energy: .7,
+  );
   for (int i = 0; i < 240; i++) {
     c.ingest(1 / 60, pressure);
     c.step(1 / 60, pressure, defaults);
   }
   final open = c.uniforms(pressure, defaults);
-  check(open[45] > .95 && open[46] == 0, 'no aperture or unexpected roll');
+  check(
+    open[45] > .68 && open[45] < .81 && open[46] == 0 && open[91] > .5,
+    'no travel, release headroom or unexpected roll',
+  );
   const f = AudioFrame(
     level: .2,
     kick: 1,

@@ -11,6 +11,8 @@ class Stage {
   double pressure = 0, _kick = 0, _kickAge = 2;
   double _pan = 0, _width = 0, _airPan = 0, _airWidth = 0;
   double _pendingKick = 0;
+  double _register = .5, _centre = .5, _bow = 0, _echo = 0;
+  double _pluck = 0, _ring = 0, _wake = 0, _sweep = 0;
   int _serial = 0;
 
   void receive(AudioFrame raw) {
@@ -70,10 +72,49 @@ class Stage {
     for (final r in _trails) {
       r.step(dt, a.level > .00012);
     }
+    // Motion of tracked partials, *including stepped note changes*. Most
+    // bowed attacks have no continuous glissando and very little bass flux.
+    double weight = 0, pitch = 0, slide = 0;
+    for (final r in _trails) {
+      final w = r.gain * r.gain * (.2 + min(1.0, 3 * r.pitch));
+      weight += w;
+      pitch += w * r.pitch;
+      slide += w * r.slope;
+    }
+    final confidence = min(1.0, 3.8 * weight);
+    double track(double v, double target, double tau) =>
+        v + (target - v) * (1 - exp(-dt / tau));
+    final note = weight > .001 ? pitch / weight : _centre;
+    _register = track(_register, note, .089);
+    _centre = track(_centre, _register, .55);
+    final gesture =
+        (5 * (_register - _centre) +
+                1.6 * slide / (.07 + weight) +
+                .54 * a.slide)
+            .clamp(-1.0, 1.0);
+    _bow = track(_bow, confidence * gesture, .082);
+    _echo = track(_echo, _bow, .31);
+    // A retarded wave through the shell, not a per-frame position offset.
+    final target = .65 * _bow + .5 * (a.mids - _sweep) + .25 * a.flux;
+    _sweep = track(_sweep, a.mids, .28);
+    final s = sin(12 * dt) * exp(-5 * dt), c = cos(12 * dt) * exp(-5 * dt);
+    final delta = _pluck - target;
+    _pluck = target + delta * c - _ring * s;
+    _ring = delta * s + _ring * c;
+    _wake = track(_wake, _airPan, .39);
     for (final s in _sparks) {
       s.age += dt;
     }
   }
+
+  List<double> get motion => [
+    _bow,
+    _echo,
+    _pluck,
+    _ring,
+    _wake,
+    for (final r in _trails) ...[r.midPitch, r.midPan, r.tailPan],
+  ];
 
   List<double> packet(double details) => [
     pressure,
@@ -105,13 +146,14 @@ class _Ribbon {
   bool present = false;
   double pitch = 0, pan = 0, gain = 0, slope = 0, tail = 0;
   double _pitch = 0, _pan = 0, _level = 0, _slope = 0;
+  double midPitch = 0, midPan = 0, tailPan = 0;
 
   void follow(Voice v) {
     if (id != v.id) {
       id = v.id;
       gain = slope = 0;
-      pitch = tail = v.pitch;
-      pan = v.pan;
+      pitch = midPitch = tail = v.pitch;
+      pan = midPan = tailPan = v.pan;
     }
     present = true;
     _pitch = v.pitch;
@@ -133,6 +175,10 @@ class _Ribbon {
       slope *= exp(-dt / .34);
       gain *= exp(-dt / .31);
     }
-    tail += (pitch - tail) * (1 - exp(-dt / .38));
+    // Cascaded lags give the brush three control points in musical space.
+    midPitch += (pitch - midPitch) * (1 - exp(-dt / .125));
+    midPan += (pan - midPan) * (1 - exp(-dt / .125));
+    tail += (midPitch - tail) * (1 - exp(-dt / .27));
+    tailPan += (midPan - tailPan) * (1 - exp(-dt / .27));
   }
 }

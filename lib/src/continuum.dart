@@ -48,6 +48,8 @@ typedef Config = ({
   double speed,
   double roll,
   double details,
+  double flightFx,
+  double trails,
   Palette palette,
   bool morph,
   bool dynamicColor,
@@ -65,6 +67,8 @@ const Config defaults = (
   speed: .35,
   roll: 0.0,
   details: .8,
+  flightFx: 1.0,
+  trails: 1.0,
   palette: Palette.automatic,
   morph: true,
   dynamicColor: true,
@@ -102,6 +106,9 @@ class Continuum {
   double time = 0, travel = 0, flight = 0, silk = 0;
   double _flightRate = 0, _zoomRate = 0, _roll = 0, _activity = 0;
   double _opening = 0, _bloom = 0, _gliss = 0;
+  double _thrust = 0, _space = 0, _entry = 0;
+  double _coast = 0, _pass = 0, _accent = 0;
+  double _cadence = 0;
   double _ripple = 0, _wave = 0;
   double _eventAge = 100, _eventSeed = 0, _release = 0, _spray = 0;
   // Store only the direction of previous musical motion. Integrating the
@@ -127,6 +134,7 @@ class Continuum {
     _release = _strain = 0;
     _ripple = _wave = 0;
     _flightRate = _zoomRate = _opening = _bloom = _activity = _gliss = 0;
+    _cadence = _thrust = _space = _entry = _coast = _pass = _accent = 0;
   }
 
   void select(World next) {
@@ -157,7 +165,13 @@ class Continuum {
     final beat = _pulse, tension = music.anticipation;
     final rhythm = .6 * d + .4 * beat;
     return [
-      1.13 * d + .47 * _bass + .36 * beat - .38 * h,
+      .68 * d +
+          .31 * _bass +
+          .21 * beat +
+          _thrust *
+              (.09 +
+                  .58 * _cadence +
+                  .5 * _sat(4 * (_high - .62) + .33 - _stereo)),
       .32 + .44 * _mean + .38 * h + .25 * _stereo + .29 * d - .28 * v,
       .21 +
           1.19 * v +
@@ -213,12 +227,20 @@ class Continuum {
     }
     // No age, deadline, forced exclusion or periodic shuffle in Adaptive.
     // Capture the difference from the last phrase, not just frame-to-frame RMS.
-    final novelty = max(music.change, _distance);
+    final novelty = max(
+      max(music.change, _distance),
+      .55 * (_thrust - _coast).abs(),
+    );
     if (_manual && !impact && novelty < .46) return;
     if (impact) {
       // The detector discharges anticipation on impact. The filtered
       // envelope still remembers the build at this point.
-      if (world == World.prism ||
+      if (_thrust > .68 &&
+          _cadence > .75 &&
+          world != World.prism &&
+          best == World.velocity) {
+        best = World.velocity;
+      } else if (world == World.prism ||
           music.detail > .5 ||
           (_strain > .55 && _high > .5)) {
         best = World.prism;
@@ -233,7 +255,10 @@ class Continuum {
     }
     final lead = scores[best.index] - scores[world.index];
     final margin = .23 - .10 * c.reactivity - .095 * novelty;
-    if (best == world || lead < margin || novelty < .095) {
+    final laneChange =
+        best == World.velocity && _thrust > .64 ||
+        world == World.velocity && (_thrust < .32 || lead > .23);
+    if (best == world || lead < margin || (!laneChange && novelty < .095)) {
       _evidence = max(0.0, _evidence - dt * 1.6);
       return;
     }
@@ -327,6 +352,23 @@ class Continuum {
     _tone = low(_tone, a.tonality, .63);
     _pulse = low(_pulse, .58 * a.regularity + .42 * a.beat, .52);
     _air = low(_air, a.density, .8);
+    // Fast kick spacing is evidence for a tunnel, not a requirement for
+    // forward motion. Keep the last estimate through briefly missed pulses.
+    _cadence = _approach(
+      _cadence,
+      a.period > 0 ? _sat((.457 - a.period) / .12) : 0,
+      dt,
+      a.period > 0 ? .64 : 1.6,
+    );
+    // Bass periodicity alone can also be a quiet ostinato. Give a strong,
+    // bright rhythm thrust even when the master leaves almost no flux.
+    final load = _sat((_bass - .27) * 1.9 + .33 * _high + .14 * _pulse);
+    final push = max(
+      stage.pressure * load,
+      _sat((music.drive - .34) * 2.25 + .39 * _pulse) * load,
+    );
+    _thrust = _approach(_thrust, push, dt, push > _thrust ? .38 : 1.05);
+    _coast = _approach(_coast, _thrust, dt, 3.6);
     _eventAge += dt;
     final impact = music.drops > _seen;
     _seen = music.drops;
@@ -335,6 +377,7 @@ class Continuum {
     if (a.level > Director.threshold || _cold) _followColour(dt, c, impact);
     _strain = low(_strain, music.anticipation * .62 + music.tension * .38, .21);
     _release = _approach(_release, music.release * c.dropFx, dt, .055);
+    _accent = _approach(_accent, music.accent * c.dropFx, dt, .075);
     _spray = _approach(_spray, a.flux + a.beat * .42, dt, .14);
     // Keep the listener's chosen form in Locked. In Adaptive the beat can
     // stretch the *current* chamber along its flight path without requiring
@@ -384,24 +427,43 @@ class Continuum {
     );
     _activity = _approach(_activity, pace, dt, 1.15);
     _bloom = max(_release, _bloom * exp(-dt / 1.85));
-    // Bass periodicity bypasses the old aperture gate. A compressed kick can
-    // have almost no positive spectral flux, even during a sustained drop.
-    final room = max(
-      .045 + .72 * _activity * (1 - .68 * _strain * c.dropFx),
-      .06 + 1.09 * stage.pressure,
+    final adaptive = c.mode == Mode.adaptive && !_manual;
+    // Bootstrap from observed sound, never an obligatory shell. A broad
+    // bed of quiet air leaves just the stereo mist; a distinct note brings
+    // back the membrane. Keep this continuous across a short rest.
+    final vacant =
+        _sat((.56 - _mid) * 3.8 + .78 * a.space.pan.abs()) *
+        _sat(1.18 - 1.6 * _bass) *
+        (1 - _thrust);
+    _space = _approach(
+      _space,
+      adaptive ? vacant * _sat(c.details * 2) : 0,
+      dt,
+      _entry < .32 ? .08 : .52,
     );
-    final target = c.mode == Mode.adaptive && !_manual
-        ? _sat(room + 1.52 * _bloom)
+    final start = _sat((_bass + .58 * _high + .36 * _mean - .52) * 1.32);
+    _entry += dt;
+    // Reserve the last quarter of the aperture for *releases*, not pressure.
+    final room = max(.055 + .64 * _activity, .06 + .70 * _thrust);
+    final target = adaptive
+        ? _sat(
+            max(room, start * exp(-_entry / 2.2)) *
+                    (1 - .67 * _strain * c.dropFx) +
+                .12 * _accent +
+                1.46 * _bloom,
+          )
         : 1.0;
-    _opening = (_cold && c.mode != Mode.adaptive)
-        ? 1
+    _opening = _cold
+        ? target
         : _approach(
             _opening,
             target,
             dt,
-            target > _opening
-                ? 1.08 / (1 + 3.3 * _bloom + 1.65 * stage.pressure)
-                : 1.9,
+            _entry < .45
+                ? .105
+                : target > _opening
+                ? .93 / (1 + 3.7 * _bloom + 1.55 * _thrust)
+                : 1.31 / (1 + 1.25 * _strain),
           );
     _cold = false;
     _gliss = _approach(_gliss, a.slide, dt, a.slide == 0 ? .34 : .09);
@@ -420,7 +482,21 @@ class Continuum {
         .16 +
         1.65 * weights[World.velocity.index] +
         .19 * weights[World.prism.index];
-    _flightRate = _approach(_flightRate, min(3.6, drive * lane), dt, .44);
+    // Continuous cinematic -> fast lane -> hyperspace, independently of
+    // selected material. Only a musical release buys the final acceleration.
+    final pushRate = (.14 + 2.13 * _thrust + .27 * _accent) * brake;
+    final extra = c.flightFx * (pushRate + 2.7 * _bloom + .65 * surge);
+    final rate = min(3.6, max(min(2.38, drive * lane), extra));
+    _flightRate = _approach(
+      _flightRate,
+      rate,
+      dt,
+      rate < _flightRate ? .58 : .34 / (1 + 3.9 * _release),
+    );
+    // Passage through the lip is one-way; avoid replaying it backwards
+    // as the impulse decays. The enlarged shell exits beyond the viewport.
+    if (impact)
+      _pass = (1 - _opening) * c.flightFx * c.dropFx * _sat(c.speed * 4);
     _zoomRate = _approach(
       _zoomRate,
       min(3.2, drive + weights[World.prism.index] * _release),
@@ -502,6 +578,13 @@ class Continuum {
       _roll,
       _gliss,
       ...stage.packet(c.details),
+      _sat(_flightRate * c.speed / 1.19) * c.flightFx,
+      _space,
+      _pass * _sat(_eventAge / .60) * _sat((1.55 - _eventAge) / .43),
+      _accent,
+      c.trails,
+      ...stage.motion,
+      c.flightFx,
     ];
   }
 }

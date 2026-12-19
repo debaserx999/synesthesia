@@ -55,6 +55,14 @@ const _speed = SliderOption(
   step: 1,
   unit: '%',
 );
+const _flightFx = SliderOption(
+  'aura_synesthesia.flightFx',
+  initial: 100,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
 const _roll = SliderOption(
   'aura_synesthesia.roll',
   initial: 0,
@@ -66,6 +74,14 @@ const _roll = SliderOption(
 const _details = SliderOption(
   'aura_synesthesia.details',
   initial: 80,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
+const _trails = SliderOption(
+  'aura_synesthesia.trails',
+  initial: 100,
   min: 0,
   max: 100,
   step: 1,
@@ -122,8 +138,10 @@ final class SynesthesiaWallpaper implements ShellSurface {
           reactivity: _reactivity.watch(ref) / 100,
           dropFx: _dropFx.watch(ref) / 100,
           speed: _speed.watch(ref) / 100,
+          flightFx: _flightFx.watch(ref) / 100,
           roll: _roll.watch(ref) / 100,
           details: _details.watch(ref) / 100,
+          trails: _trails.watch(ref) / 100,
           palette: _named(Palette.values, _palette.watch(ref)),
           morph: _morph.watch(ref),
           dynamicColor: _dynamicColor.watch(ref),
@@ -245,17 +263,31 @@ final class SynesthesiaSettings implements ShellSettingsPage {
       SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
       SettingsRow(
         _details,
-        label: ru ? 'Пространственные детали' : 'Spatial detail',
+        label: ru ? 'Звёзды и туман' : 'Stars and fog',
         description: ru
-            ? 'Continuum: тональные линии, искры и стереоореол. Ноль оставляет только основную форму.'
-            : 'Continuum: tonal ribbons, sparks and stereo halo. Zero leaves the core alone.',
+            ? 'Continuum: яркость фона. На музыкальные следы не влияет.'
+            : 'Continuum: background brightness. Does not affect musical trails.',
+      ),
+      SettingsRow(
+        _trails,
+        label: ru ? 'Музыкальные следы' : 'Musical trails',
+        description: ru
+            ? 'Continuum: следы нот и короткие вспышки в стереополе.'
+            : 'Continuum: note trails and brief flashes across the stereo field.',
       ),
       SettingsRow(
         _speed,
-        label: ru ? 'Скорость полёта' : 'Travel speed',
+        label: ru ? 'Скорость камеры' : 'Camera speed',
         description: ru
             ? 'Continuum: при 0% нет полёта и приближения Prism. Материя продолжает реагировать на музыку.'
             : 'Continuum: 0% stops travel and Prism zoom. The material still responds to music.',
+      ),
+      SettingsRow(
+        _flightFx,
+        label: ru ? 'Эффекты полёта' : 'Flight FX',
+        description: ru
+            ? 'Continuum: параллакс и ускорение в такт музыке. Базовая скорость задаётся отдельно.'
+            : 'Continuum: parallax and acceleration with the music. Base speed is set separately.',
       ),
       SettingsRow(
         _roll,
@@ -723,13 +755,23 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                     ),
                     _Level(
                       option: _details,
-                      label: ru ? 'Детали' : 'Detail',
+                      label: ru ? 'Фон' : 'Background',
                       preview: (v) => engine.previewDetails = v,
                     ),
                     _Level(
+                      option: _trails,
+                      label: ru ? 'Следы' : 'Trails',
+                      preview: (v) => engine.previewTrails = v,
+                    ),
+                    _Level(
                       option: _speed,
-                      label: ru ? 'Полёт' : 'Travel',
+                      label: ru ? 'Скорость' : 'Speed',
                       preview: (v) => engine.previewSpeed = v,
+                    ),
+                    _Level(
+                      option: _flightFx,
+                      label: ru ? 'Параллакс' : 'Parallax',
+                      preview: (v) => engine.previewFlightFx = v,
                     ),
                     _Level(
                       option: _roll,

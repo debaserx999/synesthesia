@@ -15,6 +15,8 @@ Config options({
   bool dynamic = true,
   double fx = .8,
   double speed = .35,
+  double flightFx = 1,
+  double trails = 1,
   double roll = 0,
   Palette palette = Palette.automatic,
 }) => (
@@ -27,8 +29,10 @@ Config options({
   reactivity: .65,
   dropFx: fx,
   speed: speed,
+  flightFx: flightFx,
   roll: roll,
   details: .8,
+  trails: trails,
   palette: palette,
   morph: morph,
   dynamicColor: dynamic,
@@ -180,7 +184,10 @@ void shaderContract() {
             'uPitch0 uPan0 uGain0 uSlope0 uTail0 uPitch1 uPan1 uGain1 uSlope1 uTail1 '
             'uPitch2 uPan2 uGain2 uSlope2 uTail2 '
             'uTickPan0 uTone0 uTick0 uLife0 uSalt0 uTickPan1 uTone1 uTick1 uLife1 uSalt1 '
-            'uTickPan2 uTone2 uTick2 uLife2 uSalt2 uTickPan3 uTone3 uTick3 uLife3 uSalt3',
+            'uTickPan2 uTone2 uTick2 uLife2 uSalt2 uTickPan3 uTone3 uTick3 uLife3 uSalt3 '
+            'uThrust uSpace uPass uAccent uTrails uBow uEcho uPluck uRing uWake '
+            'uMidPitch0 uMidPan0 uTailPan0 uMidPitch1 uMidPan1 uTailPan1 '
+            'uMidPitch2 uMidPan2 uTailPan2 uParallax',
     'shader ABI',
   );
   check(!text.contains('sampler2D'), 'unexpected input texture');
@@ -188,7 +195,7 @@ void shaderContract() {
   final mono = options(palette: Palette.monochrome);
   tick(s, vocal, mono);
   final x = s.uniforms(vocal, mono);
-  check(x.length == 91 && x.every((v) => v.isFinite), 'uniform packet');
+  check(x.length == 111 && x.every((v) => v.isFinite), 'uniform packet');
   check(x[27] == 0 && x[28] == x[29] && x[29] == x[30], 'monochrome');
   final fixed = options(dynamic: false, palette: Palette.crimson);
   tick(s, drop, fixed);

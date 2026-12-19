@@ -33,6 +33,7 @@ class Envelope {
       slide: a.slide,
       space: a.space,
       pressure: a.pressure,
+      period: a.period,
       kick: a.kick,
       regularity: a.regularity,
       level: a.level,
