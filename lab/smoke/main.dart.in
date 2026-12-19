@@ -1,0 +1,89 @@
+import 'dart:ui' as ui;
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:aura_synesthesia/src/engine.dart';
+import 'package:aura_synesthesia/src/continuum.dart';
+import 'package:aura_synesthesia/src/director.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        children: [
+          for (int i = 0; i < 2; i++)
+            Expanded(
+              child: CustomPaint(size: Size.infinite, painter: SharedFrame()),
+            ),
+        ],
+      ),
+    ),
+  );
+  engine.addListener(
+    () => print(
+      'engine status: ${engine.running} ${engine.problem} ${engine.frames.value}',
+    ),
+  );
+  Config options(Pipeline p, World w) => (
+    pipeline: p,
+    enabledMask: 511,
+    mode: Mode.locked,
+    pinned: w,
+    width: 640,
+    fps: 30,
+    intensity: 1.0,
+    reactivity: .8,
+    dropFx: .8,
+    speed: .35,
+    roll: 0.0,
+    details: .8,
+    flightFx: 1.0,
+    trails: 1.0,
+    palette: Palette.automatic,
+    morph: false,
+    dynamicColor: true,
+  );
+  final a = Object(), b = Object();
+  try {
+    for (final mode in [Pipeline.matter, Pipeline.momentum, Pipeline.matter]) {
+      for (final w in mode.worlds) {
+        if (mode == Pipeline.matter) engine.attach(a, options(mode, w));
+        engine.attach(b, options(mode, w));
+        final old = engine.frames.value;
+        await Future<void>.delayed(const Duration(milliseconds: 505));
+        if (engine.problem != null) throw StateError(engine.problem!);
+        if (engine.world != w || engine.frames.value <= old)
+          throw StateError('no target or rendering');
+        final i = engine.image!.clone();
+        final data = await i.toByteData(format: ui.ImageByteFormat.rawRgba);
+        i.dispose();
+        final buf = data!.buffer.asUint8List();
+        int n = 0;
+        for (int k = 0; k < buf.length; k += 4) {
+          if (buf[k] + buf[k + 1] + buf[k + 2] > 60) n++;
+        }
+        print('${mode.name}/${w.name} frame=${engine.frames.value} lit=$n');
+        if (n < 1000) throw StateError('empty shader');
+        if (w == World.prism) engine.detach(a);
+      }
+    }
+    engine.detach(a);
+    await Future<void>.delayed(const Duration(seconds: 4));
+    if (engine.opacity != 0 || engine.image != null)
+      throw StateError('idle fade');
+    final last = engine.frames.value;
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (engine.frames.value != last) throw StateError('idle still rendering');
+    engine.detach(b);
+    if (engine.running || engine.image != null) throw StateError('shutdown');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    print('RUN_OK');
+  } catch (e, st) {
+    engine.detach(a);
+    engine.detach(b);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    print('RUN_FAIL: $e $st');
+  }
+}
