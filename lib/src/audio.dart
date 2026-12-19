@@ -1,0 +1,498 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+/// Only these scalars cross into the rendering isolate. [level] is unscaled
+/// stereo RMS. [bpm] is zero without a regular pulse; other values are 0..1.
+class AudioFrame {
+  const AudioFrame({
+    this.bass = 0,
+    this.mids = 0,
+    this.high = 0,
+    this.energy = 0,
+    this.beat = 0,
+    this.flux = 0,
+    this.width = 0,
+    this.bpm = 0,
+    this.level = 0,
+  });
+
+  final double bass, mids, high, energy, beat, flux, width, bpm, level;
+}
+
+/// A single owner for capture and analysis. Start/stop are safe to repeat,
+/// including disposal while Isolate.spawn or Process.start is pending.
+class AudioEngine {
+  AudioEngine(this._onFrame, this._onError);
+  final void Function(AudioFrame) _onFrame;
+  final void Function(String?) _onError;
+  _Session? _session;
+
+  Future<void> start() async {
+    final previous = _session;
+    if (previous != null) {
+      if (!previous.stopping) return previous.started;
+      await previous.done.future;
+      return start();
+    }
+    final session = _Session();
+    _session = session;
+    session.events.listen((message) {
+      if (message == null) {
+        session.heartbeat?.cancel();
+        session.events.close();
+        _session = null;
+        session.done.complete();
+        if (!session.stopping) {
+          _onFrame(const AudioFrame());
+          _onError('Audio worker stopped');
+        }
+      } else if (message is SendPort) {
+        session.control = message;
+        if (session.stopping) {
+          message.send(false);
+        } else {
+          session.heartbeat = Timer.periodic(
+            const Duration(seconds: 2),
+            (_) => message.send(true),
+          );
+        }
+      } else if (!session.stopping) {
+        if (message is AudioFrame) _onFrame(message);
+        if (message is String) _onError(message.isEmpty ? null : message);
+      }
+    });
+    session.started = _launch(session);
+    return session.started;
+  }
+
+  Future<void> _launch(_Session session) async {
+    try {
+      await Isolate.spawn(
+        _run,
+        session.events.sendPort,
+        debugName: 'synesthesia-monitor',
+        onExit: session.events.sendPort,
+      );
+    } catch (error) {
+      session.events.close();
+      _session = null;
+      session.done.complete();
+      if (!session.stopping) _onError('Cannot start audio worker: $error');
+    }
+  }
+
+  Future<void> stop() async {
+    final session = _session;
+    if (session == null) return;
+    session.stopping = true;
+    session.heartbeat?.cancel();
+    session.control?.send(false);
+    await session.done.future;
+  }
+}
+
+class _Session {
+  final events = ReceivePort();
+  final done = Completer<void>();
+  late final Future<void> started;
+  bool stopping = false;
+  SendPort? control;
+  Timer? heartbeat;
+}
+
+Future<void> _run(SendPort out) async {
+  final control = ReceivePort();
+  final capture = _Capture(out);
+  // The host may unload an entire Flutter engine without calling dispose.
+  final lease = Stopwatch()..start();
+  control.listen((keepAlive) {
+    if (keepAlive == true) {
+      lease.reset();
+    } else {
+      capture.stop();
+    }
+  });
+  final watchdog = Timer.periodic(const Duration(seconds: 2), (_) {
+    if (lease.elapsed.inSeconds >= 10) capture.stop();
+  });
+  out.send(control.sendPort);
+  try {
+    await capture.run();
+  } finally {
+    watchdog.cancel();
+    control.close();
+  }
+}
+
+class _Capture {
+  _Capture(this.out);
+  final SendPort out;
+  final _stopped = Completer<void>();
+  Process? _record, _query;
+  String? _status;
+  bool get stopped => _stopped.isCompleted;
+
+  void stop() {
+    if (stopped) return;
+    _stopped.complete();
+    _record?.kill(ProcessSignal.sigkill);
+    _query?.kill(ProcessSignal.sigkill);
+  }
+
+  void _report(String message) {
+    if (message == _status || stopped) return;
+    out.send(_status = message);
+  }
+
+  // setpriv execs the target, so the pid stays ours. The kernel also kills
+  // the recorder if the desktop process disappears while its sink is idle.
+  static final _setpriv = [
+    '/usr/bin/setpriv',
+    '/bin/setpriv',
+  ].where((path) => File(path).existsSync()).firstOrNull;
+
+  Future<Process> _start(String command, List<String> args) async {
+    final helper = _setpriv;
+    final process = helper == null
+        ? await Process.start(command, args)
+        : await Process.start(helper, [
+            '--pdeathsig',
+            'KILL',
+            command,
+            ...args,
+          ]);
+    if (stopped) process.kill(ProcessSignal.sigkill);
+    unawaited(process.stdin.close());
+    return process;
+  }
+
+  // This is only a change detector: never turn a name reported by the server
+  // into a recording device or fall back to the default input.
+  Future<String?> _sink() async {
+    if (stopped) return null;
+    try {
+      final p = _query = await _start('pactl', ['get-default-sink']);
+      final deadline = Timer(
+        const Duration(seconds: 2),
+        () => p.kill(ProcessSignal.sigkill),
+      );
+      try {
+        final name = p.stdout
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .join();
+        await p.stderr.drain<void>();
+        final text = (await name).trim();
+        return await p.exitCode == 0 && text.isNotEmpty ? text : null;
+      } finally {
+        deadline.cancel();
+        _query = null;
+      }
+    } on IOException {
+      return null;
+    }
+  }
+
+  Future<void> run() async {
+    while (!stopped) {
+      try {
+        final sink = await _sink();
+        if (stopped) break;
+        if (await _listen(sink)) continue; // Reconnect immediately on change.
+      } on IOException catch (error) {
+        _report('Cannot open output monitor: $error');
+      } finally {
+        out.send(const AudioFrame());
+      }
+      // Interruptible retry when PulseAudio/PipeWire is not running yet.
+      if (!stopped) {
+        await _stopped.future.timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {},
+        );
+      }
+    }
+  }
+
+  Future<bool> _listen(String? sink) async {
+    final p = _record = await _start('parec', [
+      '--device=@DEFAULT_MONITOR@',
+      '--client-name=Synesthesia',
+      '--stream-name=System output',
+      '--raw',
+      '--format=s16le',
+      '--rate=48000',
+      '--channels=2',
+      '--latency-msec=32',
+      '--process-time-msec=10',
+    ]);
+    final analyzer = AudioAnalyzer();
+    final idle = Stopwatch()..start();
+    bool stale = false, changed = false;
+    String failure = '';
+    final errors = p.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen((text) {
+          if (failure.isEmpty) failure = text.trim().split('\n').first;
+        });
+    final stream = p.stdout.listen(
+      (data) {
+        idle.reset();
+        stale = false;
+        _report('');
+        analyzer.add(data is Uint8List ? data : Uint8List.fromList(data));
+      },
+      onError: (Object error) {
+        failure = error.toString();
+        p.kill(ProcessSignal.sigkill);
+      },
+    );
+    // Emit at display scale even when the server delivers a burst of packets.
+    final frames = Timer.periodic(const Duration(milliseconds: 20), (_) {
+      if (idle.elapsedMilliseconds > 320) {
+        if (!stale) {
+          out.send(const AudioFrame());
+          analyzer.reset();
+          stale = true;
+        }
+        if (idle.elapsed.inSeconds >= 15) p.kill(ProcessSignal.sigkill);
+      } else if (analyzer.updated) {
+        out.send(analyzer.take());
+      }
+    });
+    Future<void>? pending;
+    final poll = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (pending != null || stopped) return;
+      pending = _sink().then((next) {
+        if (next != null && next != sink) {
+          changed = true;
+          p.kill(ProcessSignal.sigkill);
+        }
+        pending = null;
+      });
+    });
+    try {
+      await p.exitCode;
+    } finally {
+      frames.cancel();
+      poll.cancel();
+      _record = null;
+      await stream.cancel();
+      await errors.cancel();
+      await pending;
+    }
+    if (!changed && !stale) {
+      _report(failure.isEmpty ? 'Output monitor disconnected' : failure);
+    }
+    return changed;
+  }
+}
+
+/// Streaming stereo s16le, 48 kHz. No dependency on packet boundaries. The
+/// ring retains a single Hann window; the 50% overlap gives a 21.3 ms hop.
+class AudioAnalyzer {
+  static const _n = 2048, _hop = _n ~/ 2, _rate = 48000;
+  final _left = Float64List(_n), _right = Float64List(_n);
+  final _re = Float64List(_n), _im = Float64List(_n);
+  final _prior = Float64List(_hop);
+  static final _cos = List.generate(_n, (k) => math.cos(2 * math.pi * k / _n));
+  static final _sin = List.generate(
+    _hop,
+    (k) => -math.sin(2 * math.pi * k / _n),
+  );
+  final _bytes = Uint8List(4);
+  int _position = 0, _used = 0, _tick = 0, _lastBeat = -100;
+  double _beat = 0, _average = 0, _bpm = 0;
+  final _pulses = <int>[];
+  final _bass = _Band(.028),
+      _mids = _Band(.022),
+      _high = _Band(.012),
+      _energy = _Band(.045);
+  AudioFrame _frame = const AudioFrame();
+  bool updated = false;
+
+  AudioFrame take() {
+    updated = false;
+    return _frame;
+  }
+
+  void reset() {
+    _left.fillRange(0, _n, 0);
+    _right.fillRange(0, _n, 0);
+    _prior.fillRange(0, _hop, 0);
+    _position = _used = _tick = 0;
+    _lastBeat = -100;
+    _average = _beat = _bpm = 0;
+    _pulses.clear();
+    for (final band in [_bass, _mids, _high, _energy]) {
+      band.peak = 0;
+    }
+    _frame = const AudioFrame();
+    updated = false;
+  }
+
+  void add(Uint8List bytes) {
+    var i = 0;
+    if (_used > 0) {
+      while (_used < 4 && i < bytes.length) {
+        _bytes[_used++] = bytes[i++];
+      }
+      if (_used < 4) return;
+      _sample(ByteData.sublistView(_bytes), 0);
+      _used = 0;
+    }
+    final data = ByteData.sublistView(bytes);
+    for (; i + 4 <= bytes.length; i += 4) {
+      _sample(data, i);
+    }
+    while (i < bytes.length) {
+      _bytes[_used++] = bytes[i++];
+    }
+  }
+
+  void _sample(ByteData data, int i) {
+    _left[_position] = data.getInt16(i, Endian.little) / 32768;
+    _right[_position] = data.getInt16(i + 2, Endian.little) / 32768;
+    _position = (_position + 1) % _n;
+    if (_position % _hop == 0) {
+      _frame = _analyze();
+      updated = true;
+    }
+  }
+
+  AudioFrame _analyze() {
+    _tick++;
+    double total = 0, side = 0;
+    for (var i = 0; i < _n; i++) {
+      final j = (i + _position) % _n;
+      final l = _left[j], r = _right[j];
+      final window = .5 - .5 * _cos[i];
+      _re[i] = l * window;
+      _im[i] = r * window;
+      total += l * l + r * r;
+      side += (l - r) * (l - r);
+    }
+    final rms = math.sqrt(total / (2 * _n));
+    if (rms < .00012) {
+      _prior.fillRange(0, _hop, 0);
+      _beat = 0;
+      _average *= .94;
+      if (_tick - _lastBeat > 55) _forgetTempo();
+      return AudioFrame(level: rms, bpm: _bpm);
+    }
+    _fft();
+    // One complex FFT of L+iR. Adding mirrored bin powers cancels the
+    // cross term, preserving even perfectly out-of-phase stereo material.
+    double low = 0, mid = 0, top = 0, increase = 0, magnitude = 0;
+    for (var k = 1; k < _hop; k++) {
+      final j = _n - k;
+      final power =
+          (_re[k] * _re[k] +
+              _im[k] * _im[k] +
+              _re[j] * _re[j] +
+              _im[j] * _im[j]) /
+          (.75 * _n * _n);
+      final hz = k * _rate / _n;
+      if (hz < 200) {
+        low += power;
+      } else if (hz < 2600) {
+        mid += power;
+      } else if (hz < 18000) {
+        top += power;
+      }
+      final amplitude = math.sqrt(power);
+      increase += math.max(0.0, amplitude - _prior[k]);
+      magnitude += amplitude;
+      _prior[k] = amplitude;
+    }
+    final flux = increase / (magnitude + .006);
+    // Half-wave spectral flux with an adaptive threshold and a refractory
+    // interval. Only report tempo when recent inter-onset times agree.
+    _beat *= .82;
+    if (flux > math.max(.18, _average * 1.85 + .055) &&
+        _tick - _lastBeat >= 10) {
+      _beat = 1;
+      _pulse();
+    }
+    _average += (flux - _average) * .075;
+    if (_tick - _lastBeat > 55) _forgetTempo();
+    return AudioFrame(
+      bass: _bass.map(math.sqrt(low)),
+      mids: _mids.map(math.sqrt(mid)),
+      high: _high.map(math.sqrt(top)),
+      energy: _energy.map(rms),
+      beat: _beat,
+      flux: flux,
+      width: math.sqrt(side / (2 * total)),
+      bpm: _bpm,
+      level: rms,
+    );
+  }
+
+  void _forgetTempo() {
+    _pulses.clear();
+    _bpm = 0;
+  }
+
+  void _pulse() {
+    final interval = _tick - _lastBeat;
+    _lastBeat = _tick;
+    if (interval < 14 || interval > 47) {
+      _forgetTempo();
+      return;
+    }
+    _pulses.add(interval);
+    if (_pulses.length > 8) _pulses.removeAt(0);
+    if (_pulses.length < 4) return;
+    final mean = _pulses.reduce((a, b) => a + b) / _pulses.length;
+    _bpm = _pulses.every((d) => (d - mean).abs() <= mean * .1)
+        ? 60 * _rate / (_hop * mean)
+        : 0;
+  }
+
+  void _fft() {
+    for (int i = 1, j = 0; i < _n; i++) {
+      int bit = _hop;
+      while ((j & bit) != 0) {
+        j ^= bit;
+        bit >>= 1;
+      }
+      j ^= bit;
+      if (i < j) {
+        final x = _re[j], y = _im[j];
+        _re[j] = _re[i];
+        _im[j] = _im[i];
+        _re[i] = x;
+        _im[i] = y;
+      }
+    }
+    for (var size = 2; size <= _n; size *= 2) {
+      final half = size ~/ 2, step = _n ~/ size;
+      for (var start = 0; start < _n; start += size) {
+        for (var k = 0; k < half; k++) {
+          final i = start + k, j = i + half;
+          final c = _cos[k * step], s = _sin[k * step];
+          final x = c * _re[j] - s * _im[j], y = s * _re[j] + c * _im[j];
+          _re[j] = _re[i] - x;
+          _im[j] = _im[i] - y;
+          _re[i] += x;
+          _im[i] += y;
+        }
+      }
+    }
+  }
+}
+
+class _Band {
+  _Band(this.floor);
+  final double floor;
+  double peak = 0;
+
+  double map(double value) {
+    peak = math.max(value, peak * .992);
+    return math.pow(value / (floor + peak), .66).toDouble();
+  }
+}

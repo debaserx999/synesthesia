@@ -1,0 +1,29 @@
+name: aura_synesthesia
+description: Synesthesia — shared audio-reactive shader wallpaper and Dashboard controls for Denial.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.0
+  flutter: 3.47.5
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.3.2
+  denial_sdk: '0.0.0'
+  denial_flutter_sdk: '0.0.0'
+flutter:
+  uses-material-design: true
+  shaders:
+    - shaders/velocity.frag
+    - shaders/fractal.frag
+    - shaders/filament.frag
+    - shaders/chroma.frag
+    - shaders/voidstar.frag
+    - shaders/prism.frag
+denial_plugin:
+  schema: 1
+  name: Synesthesia
+  provides:
+    - contract: package:denial_flutter_sdk/surfaces.dart#ShellSurface
+    - contract: package:denial_flutter_sdk/dashboard.dart#ShellDashboardCard
+    - contract: package:denial_flutter_sdk/plugin_settings.dart#ShellSettingsPage
