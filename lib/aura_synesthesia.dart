@@ -3,6 +3,8 @@ library;
 
 import 'package:denial_flutter_sdk/controls.dart';
 import 'package:denial_flutter_sdk/dashboard.dart';
+import 'package:denial_flutter_sdk/localization.dart'
+    show DenialLocalizationScope;
 import 'package:denial_flutter_sdk/plugin_settings.dart';
 import 'package:denial_flutter_sdk/surfaces.dart';
 import 'package:denial_flutter_sdk/theme.dart';
@@ -11,10 +13,12 @@ import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'src/continuum.dart';
 import 'src/director.dart';
 import 'src/engine.dart';
 
 const _enabled = SwitchOption('aura_synesthesia.enabled');
+const _pipeline = ChoiceOption('aura_synesthesia.engine', initial: 'continuum');
 const _mode = ChoiceOption('aura_synesthesia.mode', initial: 'adaptive');
 const _pinned = ChoiceOption('aura_synesthesia.scene', initial: 'velocity');
 const _width = ChoiceOption('aura_synesthesia.width', initial: '1280');
@@ -26,6 +30,28 @@ const _strength = SliderOption(
   max: 150,
   step: 5,
   unit: '%',
+);
+const _reactivity = SliderOption(
+  'aura_synesthesia.reactivity',
+  initial: 65,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
+const _dropFx = SliderOption(
+  'aura_synesthesia.dropFx',
+  initial: 80,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
+const _palette = ChoiceOption('aura_synesthesia.palette', initial: 'automatic');
+const _morph = SwitchOption('aura_synesthesia.morph', initial: true);
+const _dynamicColor = SwitchOption(
+  'aura_synesthesia.dynamicColor',
+  initial: true,
 );
 
 T _named<T extends Enum>(Iterable<T> values, String name) =>
@@ -58,6 +84,7 @@ final class SynesthesiaWallpaper implements ShellSurface {
       builder: (context, ref, _) {
         if (!_enabled.watch(ref)) return const SizedBox.shrink();
         return _Wall((
+          pipeline: _named(Pipeline.values, _pipeline.watch(ref)),
           mode: _named(Mode.values, _mode.watch(ref)),
           pinned: _named(World.values, _pinned.watch(ref)),
           width: switch (_width.watch(ref)) {
@@ -68,6 +95,11 @@ final class SynesthesiaWallpaper implements ShellSurface {
           },
           fps: _fps.watch(ref) == '30' ? 30 : 60,
           intensity: _strength.watch(ref) / 100,
+          reactivity: _reactivity.watch(ref) / 100,
+          dropFx: _dropFx.watch(ref) / 100,
+          palette: _named(Palette.values, _palette.watch(ref)),
+          morph: _morph.watch(ref),
+          dynamicColor: _dynamicColor.watch(ref),
         ));
       },
     );
@@ -112,13 +144,43 @@ class _WallState extends State<_Wall> {
   );
 }
 
-bool _ru(BuildContext context) =>
-    Localizations.maybeLocaleOf(context)?.languageCode == 'ru';
+bool _ru(BuildContext context) {
+  final locale = Localizations.maybeLocaleOf(context);
+  if (locale?.languageCode == 'ru') return true;
+  // Denial 0.7 resolves system Russian to English (its catalog is EN/ZH).
+  // Follow the platform in system mode, but respect an explicit shell language.
+  final scope = context
+      .findAncestorWidgetOfExactType<DenialLocalizationScope>();
+  return scope != null &&
+      scope.locale == null &&
+      WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ru';
+}
+
 Map<String, String> _modes(bool ru) => {
   'adaptive': ru ? 'Адаптивный' : 'Adaptive',
   'shuffle': ru ? 'Случайный' : 'Shuffle',
   'locked': ru ? 'Одна сцена' : 'Locked',
 };
+
+const _engines = {'continuum': 'Continuum', 'classic': 'Classic'};
+
+extension on Palette {
+  String label(bool ru) {
+    if (!ru) return name[0].toUpperCase() + name.substring(1);
+    return switch (this) {
+      Palette.automatic => 'Авто',
+      Palette.obsidian => 'Обсидиан',
+      Palette.ultraviolet => 'Ультрафиолет',
+      Palette.glacier => 'Ледник',
+      Palette.crimson => 'Багрянец',
+      Palette.solar => 'Солнце',
+      Palette.viridian => 'Виридиан',
+      Palette.pearl => 'Жемчуг',
+      Palette.acid => 'Кислота',
+      Palette.monochrome => 'Монохром',
+    };
+  }
+}
 
 @Provides(ShellSettingsPage)
 final class SynesthesiaSettings implements ShellSettingsPage {
@@ -137,6 +199,14 @@ final class SynesthesiaSettings implements ShellSettingsPage {
             ? 'Визуализатор на всех экранах'
             : 'Visualizer on all displays',
       ),
+      SettingsRow(
+        _pipeline,
+        label: ru ? 'Движок' : 'Engine',
+        choices: _engines,
+        description: ru
+            ? 'В Continuum можно настроить отклик на музыку, эффекты, палитру и морфинг.'
+            : 'Choose Continuum to tune reactivity, drop effects, colors and morphing.',
+      ),
       SettingsRow(_mode, label: ru ? 'Режим' : 'Mode', choices: _modes(ru)),
       SettingsRow(
         _pinned,
@@ -144,6 +214,18 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         choices: {for (final w in World.values) w.name: w.title},
       ),
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
+      SettingsRow(_reactivity, label: ru ? 'Отклик' : 'Reactivity'),
+      SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
+      SettingsRow(
+        _palette,
+        label: ru ? 'Палитра' : 'Palette',
+        choices: {for (final p in Palette.values) p.name: p.label(ru)},
+      ),
+      SettingsRow(_morph, label: ru ? 'Морфинг сцен' : 'Scene morphing'),
+      SettingsRow(
+        _dynamicColor,
+        label: ru ? 'Динамический цвет' : 'Dynamic color',
+      ),
       SettingsRow(
         _width,
         label: ru ? 'Общий кадр' : 'Shared frame',
@@ -172,29 +254,18 @@ final class SynesthesiaCard implements ShellDashboardCard {
   Widget build(BuildContext context) => const _Controls();
 }
 
-class _Controls extends ConsumerStatefulWidget {
+class _Controls extends ConsumerWidget {
   const _Controls();
-  @override
-  ConsumerState<_Controls> createState() => _ControlsState();
-}
-
-class _ControlsState extends ConsumerState<_Controls> {
-  @override
-  void dispose() {
-    engine.previewIntensity = null;
-    super.dispose();
-  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ru = _ru(context);
     final theme = context.shellTheme;
     final on = _enabled.watch(ref);
+    final pipeline = _named(Pipeline.values, _pipeline.watch(ref));
     final mode = _named(Mode.values, _mode.watch(ref));
-    final strength = _strength.watch(ref);
     final title = theme.text.cardTitle.copyWith(fontSize: 14);
     final label = theme.text.base.copyWith(fontSize: 12);
-    final muted = theme.text.statusClock.copyWith(fontSize: 11);
     void move(int direction) {
       final next =
           World.values[(engine.world.index + direction) % World.values.length];
@@ -202,192 +273,550 @@ class _ControlsState extends ConsumerState<_Controls> {
       engine.select(next);
     }
 
-    return ListenableBuilder(
-      listenable: engine,
-      builder: (context, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _Press(
-              label: 'Synesthesia',
-              toggled: on,
-              onTap: () => _enabled.save(ref, !on),
-              child: Row(
-                children: [
-                  Icon(Icons.graphic_eq_rounded, color: theme.accent, size: 23),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      'Synesthesia',
-                      style: title,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding: const EdgeInsets.all(3),
-                    width: 39,
-                    height: 23,
-                    decoration: BoxDecoration(
-                      color: on ? theme.accent : const Color(0x55758296),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    alignment: on
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    child: const DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Color(0xffffffff),
-                      ),
-                      child: SizedBox.square(dimension: 17),
-                    ),
-                  ),
-                ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Press(
+          label: 'Synesthesia',
+          toggled: on,
+          onTap: () => _enabled.save(ref, !on),
+          child: Row(
+            children: [
+              Icon(Icons.graphic_eq_rounded, color: theme.accent, size: 23),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  'Synesthesia',
+                  style: title,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+              AnimatedContainer(
+                duration: _motion(context),
+                padding: const EdgeInsets.all(3),
+                width: 39,
+                height: 23,
+                decoration: BoxDecoration(
+                  color: on ? theme.accent : theme.colors.hairline,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: on
+                        ? theme.accentPalette.onPrimary
+                        : theme.colors.textSecondary,
+                  ),
+                  child: const SizedBox.square(dimension: 17),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (on) ...[
+          const SizedBox(height: 5),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: theme.colors.hairlineSoft,
+              borderRadius: theme.borderRadius(12),
             ),
-            if (on) ...[
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  height: 76,
-                  child: Stack(
-                    fit: StackFit.expand,
+            child: Row(
+              children: [
+                for (final p in Pipeline.values)
+                  Expanded(
+                    child: _Choice(
+                      label: _engines[p.name]!,
+                      active: p == pipeline,
+                      onTap: () => _pipeline.save(ref, p.name),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          const _Preview(),
+          Row(
+            children: [
+              _Press(
+                label: ru ? 'Назад' : 'Previous',
+                onTap: () => move(-1),
+                child: Icon(Icons.chevron_left_rounded, color: label.color),
+              ),
+              Expanded(
+                child: _Press(
+                  label:
+                      '${ru ? 'Сменить режим' : 'Change mode'}: ${_modes(ru)[mode.name]}',
+                  onTap: () {
+                    final next =
+                        Mode.values[(mode.index + 1) % Mode.values.length];
+                    if (next == Mode.locked) {
+                      _pinned.save(ref, engine.world.name);
+                    }
+                    _mode.save(ref, next.name);
+                  },
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: SharedFrame(),
-                          willChange: true,
-                        ),
+                      Icon(
+                        switch (mode) {
+                          Mode.adaptive => Icons.auto_awesome_rounded,
+                          Mode.shuffle => Icons.shuffle_rounded,
+                          Mode.locked => Icons.lock_outline_rounded,
+                        },
+                        color: theme.accent,
+                        size: 15,
                       ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x00000000), Color(0xcc040411)],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 10,
-                        right: 10,
-                        bottom: 8,
-                        child: Row(
-                          children: [
-                            Text(
-                              engine.world.title,
-                              style: title.copyWith(
-                                color: const Color(0xffffffff),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                engine.problem ??
-                                    (engine.image == null
-                                        ? (ru
-                                              ? 'Ожидание звука'
-                                              : 'Waiting for audio')
-                                        : 'PipeWire'),
-                                style: muted.copyWith(
-                                  color: const Color(0xffdeddee),
-                                ),
-                                textAlign: TextAlign.end,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _modes(ru)[mode.name]!,
+                          style: label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-              Row(
-                children: [
-                  _Press(
-                    label: ru ? 'Назад' : 'Previous',
-                    onTap: () => move(-1),
-                    child: Icon(Icons.chevron_left_rounded, color: label.color),
-                  ),
-                  Expanded(
-                    child: _Press(
-                      label: ru ? 'Сменить режим' : 'Change mode',
-                      onTap: () {
-                        final next =
-                            Mode.values[(mode.index + 1) % Mode.values.length];
-                        if (next == Mode.locked)
-                          _pinned.save(ref, engine.world.name);
-                        _mode.save(ref, next.name);
-                      },
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            switch (mode) {
-                              Mode.adaptive => Icons.auto_awesome_rounded,
-                              Mode.shuffle => Icons.shuffle_rounded,
-                              Mode.locked => Icons.lock_outline_rounded,
-                            },
-                            color: theme.accent,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              _modes(ru)[mode.name]!,
-                              style: label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  _Press(
-                    label: ru ? 'Вперёд' : 'Next',
-                    onTap: () => move(1),
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      color: label.color,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  Text(ru ? 'Сила' : 'Intensity', style: muted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: RangeBar(
-                      value: (strength - 20) / 130,
-                      height: 15,
-                      activeColor: theme.accent,
-                      inactiveColor: const Color(0x44758296),
-                      onChanged: (v) => engine.previewIntensity = .2 + v * 1.3,
-                      onChangeEnd: (v) {
-                        _strength.save(ref, 20.0 + 5 * (26 * v).round());
-                        engine.previewIntensity = null;
-                      },
-                    ),
-                  ),
-                  SizedBox(
-                    width: 45,
-                    child: Text(
-                      '${strength.round()}%',
-                      style: muted,
-                      textAlign: TextAlign.end,
-                    ),
-                  ),
-                ],
+              _Press(
+                label: ru ? 'Вперёд' : 'Next',
+                onTap: () => move(1),
+                child: Icon(Icons.chevron_right_rounded, color: label.color),
               ),
             ],
+          ),
+          _Level(
+            option: _strength,
+            label: ru ? 'Сила' : 'Intensity',
+            preview: (v) => engine.previewIntensity = v,
+          ),
+          if (pipeline == Pipeline.continuum) const _FineTune(),
+        ],
+      ],
+    );
+  }
+}
+
+Duration _motion(BuildContext context) => liquidMotionReducedOf(context)
+    ? Duration.zero
+    : const Duration(milliseconds: 160);
+
+class _Preview extends StatelessWidget {
+  const _Preview();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.shellTheme;
+    final ru = _ru(context);
+    return ClipRRect(
+      borderRadius: theme.borderRadius(10),
+      child: SizedBox(
+        height: 76,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              child: CustomPaint(painter: SharedFrame(), willChange: true),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xdb040411)],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 8,
+              child: ListenableBuilder(
+                listenable: engine,
+                builder: (context, _) => Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        engine.world.title,
+                        style: theme.text.cardTitle.copyWith(
+                          fontSize: 14,
+                          color: const Color(0xffffffff),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        engine.problem ??
+                            (engine.image == null
+                                ? (ru ? 'Ожидание звука' : 'Waiting for audio')
+                                : 'PipeWire'),
+                        style: theme.text.statusClock.copyWith(
+                          fontSize: 11,
+                          color: const Color(0xffdeddee),
+                        ),
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
-        );
-      },
+        ),
+      ),
+    );
+  }
+}
+
+class _Level extends ConsumerStatefulWidget {
+  const _Level({
+    required this.option,
+    required this.label,
+    required this.preview,
+  });
+
+  final SliderOption option;
+  final String label;
+  final ValueChanged<double?> preview;
+
+  @override
+  ConsumerState<_Level> createState() => _LevelState();
+}
+
+class _LevelState extends ConsumerState<_Level> {
+  double? _draft;
+
+  @override
+  void dispose() {
+    // The dashboard may close or change engines in the middle of a drag.
+    if (_draft != null) widget.preview(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.shellTheme;
+    final style = theme.text.base.copyWith(
+      fontSize: 11,
+      color: theme.colors.textSecondary,
+    );
+    final option = widget.option;
+    final saved = option.watch(ref);
+    final span = option.max - option.min;
+    final step = option.step ?? 1;
+    final value = _draft ?? saved;
+    final text = '${value.round()}${option.unit}';
+    double snapped(double t) => option.min + step * (span * t / step).round();
+
+    return Semantics(
+      slider: true,
+      label: widget.label,
+      value: text,
+      excludeSemantics: true,
+      onIncrease: value < option.max
+          ? () => option.save(ref, (value + step).clamp(option.min, option.max))
+          : null,
+      onDecrease: value > option.min
+          ? () => option.save(ref, (value - step).clamp(option.min, option.max))
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 66,
+              child: Text(
+                widget.label,
+                style: style,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Expanded(
+              child: RangeBar(
+                height: 16,
+                showValueMarker: false,
+                activeColor: theme.accent,
+                inactiveColor: theme.colors.wallpaperEffectTrack,
+                value: (value - option.min) / span,
+                onChanged: (t) {
+                  final next = snapped(t);
+                  if (_draft == next) return;
+                  setState(() => _draft = next);
+                  widget.preview(next / 100);
+                },
+                onChangeEnd: (t) {
+                  option.save(ref, snapped(t));
+                  widget.preview(null);
+                  setState(() => _draft = null);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 42,
+              child: Text(
+                text,
+                style: style,
+                maxLines: 1,
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FineTune extends ConsumerStatefulWidget {
+  const _FineTune();
+
+  @override
+  ConsumerState<_FineTune> createState() => _FineTuneState();
+}
+
+class _FineTuneState extends ConsumerState<_FineTune> {
+  bool _expanded = false;
+  Palette? _hovered;
+
+  @override
+  Widget build(BuildContext context) {
+    final ru = _ru(context);
+    final theme = context.shellTheme;
+    final palette = _named(Palette.values, _palette.watch(ref));
+    final heading = ru ? 'Настройка' : 'Fine-tune';
+    final morph = _morph.watch(ref);
+    final color = _dynamicColor.watch(ref);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Press(
+          label:
+              '$heading · ${ru ? 'Палитра' : 'Palette'}: ${palette.label(ru)}',
+          expanded: _expanded,
+          onTap: () => setState(() {
+            _expanded = !_expanded;
+            _hovered = null;
+          }),
+          child: Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 16, color: theme.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  heading,
+                  style: theme.text.base.copyWith(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  (_hovered ?? palette).label(ru),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.text.base.copyWith(
+                    fontSize: 11,
+                    color: theme.colors.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              AnimatedRotation(
+                turns: _expanded ? .5 : 0,
+                duration: _motion(context),
+                child: Icon(
+                  Icons.expand_more_rounded,
+                  size: 18,
+                  color: theme.colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        AnimatedSize(
+          alignment: Alignment.topCenter,
+          duration: _motion(context),
+          curve: Curves.easeOut,
+          child: !_expanded
+              ? const SizedBox(width: double.infinity)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        for (final p in Palette.values)
+                          Expanded(
+                            child: MouseRegion(
+                              onEnter: (_) => setState(() => _hovered = p),
+                              onExit: (_) => setState(() => _hovered = null),
+                              child: _Press(
+                                label: p.label(ru),
+                                selected: palette == p,
+                                height: 30,
+                                onTap: () => _palette.save(ref, p.name),
+                                child: _Swatch(p, selected: palette == p),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    _Level(
+                      option: _reactivity,
+                      label: ru ? 'Отклик' : 'Reactivity',
+                      preview: (v) => engine.previewReactivity = v,
+                    ),
+                    _Level(
+                      option: _dropFx,
+                      label: ru ? 'Дропы' : 'Drop FX',
+                      preview: (v) => engine.previewDropFx = v,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _Choice(
+                            label: ru ? 'Морфинг' : 'Morph',
+                            active: morph,
+                            toggle: true,
+                            onTap: () => _morph.save(ref, !morph),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _Choice(
+                            label: ru ? 'Живой цвет' : 'Dynamic color',
+                            active: color,
+                            toggle: true,
+                            onTap: () => _dynamicColor.save(ref, !color),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch(this.palette, {required this.selected});
+  final Palette palette;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.shellTheme;
+    final automatic = palette == Palette.automatic;
+    return Container(
+      width: 24,
+      height: 24,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          width: 1.5,
+          color: selected ? theme.accent : const Color(0),
+        ),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: theme.colors.hairline),
+          gradient: automatic
+              ? null
+              : LinearGradient(
+                  begin: Alignment.bottomLeft,
+                  end: Alignment.topRight,
+                  colors: [
+                    Color(palette.base),
+                    Color(palette.edge),
+                    Color(palette.accent),
+                  ],
+                ),
+        ),
+        child: automatic
+            ? Icon(Icons.auto_awesome_rounded, size: 12, color: theme.accent)
+            : null,
+      ),
+    );
+  }
+}
+
+class _Choice extends StatelessWidget {
+  const _Choice({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.toggle = false,
+  });
+  final String label;
+  final bool active;
+  final bool toggle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.shellTheme;
+    final ink = active
+        ? theme.accentPalette.onMutedContainer
+        : theme.colors.textSecondary;
+    return AnimatedContainer(
+      duration: _motion(context),
+      decoration: BoxDecoration(
+        borderRadius: theme.borderRadius(9),
+        color: active
+            ? theme.accentPalette.mutedContainer
+            : toggle
+            ? theme.colors.hairlineSoft
+            : const Color(0),
+      ),
+      child: _Press(
+        label: label,
+        toggled: toggle ? active : null,
+        selected: toggle ? null : active,
+        onTap: onTap,
+        height: 28,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (toggle) ...[
+              Icon(
+                active ? Icons.check_circle_rounded : Icons.circle_outlined,
+                size: 14,
+                color: active ? theme.accent : ink,
+              ),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                style: theme.text.base.copyWith(
+                  fontSize: toggle ? 11 : 12,
+                  color: ink,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -398,23 +827,33 @@ class _Press extends StatelessWidget {
     required this.onTap,
     required this.child,
     this.toggled,
+    this.selected,
+    this.expanded,
+    this.height = 36,
   });
   final String label;
   final VoidCallback onTap;
   final Widget child;
   final bool? toggled;
+  final bool? selected;
+  final bool? expanded;
+  final double height;
   @override
   Widget build(BuildContext context) => Semantics(
     label: label,
     button: true,
     toggled: toggled,
+    selected: selected,
+    expanded: expanded,
+    excludeSemantics: true,
+    onTap: onTap,
     child: MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 38, minHeight: 36),
+          constraints: BoxConstraints(minWidth: 38, minHeight: height),
           child: Center(child: child),
         ),
       ),

@@ -20,12 +20,17 @@ class Envelope {
         value + (old - value) * exp(-dt / (value > old ? attack : release));
     return _last = AudioFrame(
       bass: smooth(_last.bass, a.bass, .044, .17),
+      subBass: smooth(_last.foundation, a.foundation, .05, .19),
       mids: smooth(_last.mids, a.mids, .075, .22),
       high: smooth(_last.high, a.high, .035, .14),
       beat: max(a.beat, _last.beat * exp(-dt / .13)),
       flux: smooth(_last.flux, a.flux, .02, .1),
       energy: smooth(_last.energy, a.energy, .085, .3),
       width: smooth(_last.width, a.width, .13, .21),
+      brightness: smooth(_last.brightness, a.brightness, .08, .27),
+      tonality: smooth(_last.tonality, a.tonality, .09, .27),
+      density: a.density,
+      regularity: a.regularity,
       level: a.level,
       bpm: a.bpm,
     );

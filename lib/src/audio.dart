@@ -10,6 +10,7 @@ import 'dart:typed_data';
 class AudioFrame {
   const AudioFrame({
     this.bass = 0,
+    this.subBass,
     this.mids = 0,
     this.high = 0,
     this.energy = 0,
@@ -18,9 +19,24 @@ class AudioFrame {
     this.width = 0,
     this.bpm = 0,
     this.level = 0,
+    this.brightness = 0,
+    this.tonality = 0,
+    this.regularity = 0,
+    this.density = 0,
   });
 
   final double bass, mids, high, energy, beat, flux, width, bpm, level;
+
+  /// Low-end support before per-band gain. Synthetic/control frames without
+  /// a spectrum can just pass the original bass cue.
+  final double? subBass;
+  double get foundation => subBass ?? bass;
+
+  /// Log-frequency centroid and local spectral concentration, before AGC.
+  final double brightness, tonality;
+
+  /// Consistency of inter-beat intervals and recent rate of smaller attacks.
+  final double regularity, density;
 }
 
 /// A single owner for capture and analysis. Start/stop are safe to repeat,
@@ -303,9 +319,19 @@ class AudioAnalyzer {
     _hop,
     (k) => -math.sin(2 * math.pi * k / _n),
   );
+  static final _pitch = List.generate(
+    _hop,
+    (k) => (math.log(math.max(1.0, k * _rate / _n / 80)) / math.log(150)).clamp(
+      0.0,
+      1.0,
+    ),
+  );
+  static final _eventDecay = math.exp(-_hop / _rate / 1.2);
   final _bytes = Uint8List(4);
   int _position = 0, _used = 0, _tick = 0, _lastBeat = -100;
   double _beat = 0, _average = 0, _bpm = 0;
+  int _lastEvent = -100;
+  double _density = 0, _regularity = 0;
   final _pulses = <int>[];
   final _bass = _Band(.028),
       _mids = _Band(.022),
@@ -324,8 +350,9 @@ class AudioAnalyzer {
     _right.fillRange(0, _n, 0);
     _prior.fillRange(0, _hop, 0);
     _position = _used = _tick = 0;
-    _lastBeat = -100;
+    _lastBeat = _lastEvent = -100;
     _average = _beat = _bpm = 0;
+    _density = _regularity = 0;
     _pulses.clear();
     for (final band in [_bass, _mids, _high, _energy]) {
       band.peak = 0;
@@ -365,6 +392,8 @@ class AudioAnalyzer {
 
   AudioFrame _analyze() {
     _tick++;
+    _density *= _eventDecay;
+    if (_tick - _lastEvent > 55) _density = 0;
     double total = 0, side = 0;
     for (var i = 0; i < _n; i++) {
       final j = (i + _position) % _n;
@@ -381,12 +410,18 @@ class AudioAnalyzer {
       _beat = 0;
       _average *= .94;
       if (_tick - _lastBeat > 55) _forgetTempo();
-      return AudioFrame(level: rms, bpm: _bpm);
+      return AudioFrame(
+        level: rms,
+        bpm: _bpm,
+        regularity: _regularity,
+        density: _density,
+      );
     }
     _fft();
     // One complex FFT of L+iR. Adding mirrored bin powers cancels the
     // cross term, preserving even perfectly out-of-phase stereo material.
-    double low = 0, mid = 0, top = 0, increase = 0, magnitude = 0;
+    double low = 0, sub = 0, mid = 0, top = 0, increase = 0, magnitude = 0;
+    double centroid = 0, block = 0, spread = 0, powerSum = 0;
     for (var k = 1; k < _hop; k++) {
       final j = _n - k;
       final power =
@@ -398,17 +433,35 @@ class AudioAnalyzer {
       final hz = k * _rate / _n;
       if (hz < 200) {
         low += power;
+        if (hz < 100) sub += power;
       } else if (hz < 2600) {
         mid += power;
       } else if (hz < 18000) {
         top += power;
       }
       final amplitude = math.sqrt(power);
+      centroid += amplitude * _pitch[k];
+      // Within each 750 Hz block compare mean squared magnitude to the
+      // square of the mean. Few narrow peaks score higher than broad noise,
+      // without mistaking a tilted spectrum for a collection of harmonics.
+      powerSum += power;
+      block += amplitude;
+      if ((k & 31) == 31) {
+        spread += block * block / 32;
+        block = 0;
+      }
       increase += math.max(0.0, amplitude - _prior[k]);
       magnitude += amplitude;
       _prior[k] = amplitude;
     }
     final flux = increase / (magnitude + .006);
+    // A second, shorter refractory period counts subdivisions and rolls
+    // without altering the Classic beat/tempo tracker. ~6 hits/s fills it.
+    if (flux > math.max(.13, _average * 1.45 + .04) &&
+        _tick - _lastEvent >= 4) {
+      _lastEvent = _tick;
+      _density = math.min(1.0, _density + 1 / (6 * 1.2));
+    }
     // Half-wave spectral flux with an adaptive threshold and a refractory
     // interval. Only report tempo when recent inter-onset times agree.
     _beat *= .82;
@@ -419,8 +472,14 @@ class AudioAnalyzer {
     }
     _average += (flux - _average) * .075;
     if (_tick - _lastBeat > 55) _forgetTempo();
+    final bass = _bass.map(math.sqrt(low));
+    // A high-passed chord can still fill the original <200 Hz meter. Use
+    // bins 1..4 relative to the full stereo signal so that a missing kick
+    // doesn't grow back when the band AGC catches up with the breakdown.
+    final support = math.sqrt(sub / (powerSum + .000003));
     return AudioFrame(
-      bass: _bass.map(math.sqrt(low)),
+      bass: bass,
+      subBass: .22 * bass + .78 * support,
       mids: _mids.map(math.sqrt(mid)),
       high: _high.map(math.sqrt(top)),
       energy: _energy.map(rms),
@@ -429,12 +488,18 @@ class AudioAnalyzer {
       width: math.sqrt(side / (2 * total)),
       bpm: _bpm,
       level: rms,
+      brightness: centroid / (magnitude + 1e-12),
+      tonality: powerSum == 0
+          ? 0
+          : ((.80 - spread / powerSum) / .70).clamp(0.0, 1.0),
+      regularity: _regularity,
+      density: _density,
     );
   }
 
   void _forgetTempo() {
     _pulses.clear();
-    _bpm = 0;
+    _bpm = _regularity = 0;
   }
 
   void _pulse() {
@@ -448,6 +513,12 @@ class AudioAnalyzer {
     if (_pulses.length > 8) _pulses.removeAt(0);
     if (_pulses.length < 4) return;
     final mean = _pulses.reduce((a, b) => a + b) / _pulses.length;
+    double variance = 0;
+    for (final d in _pulses) {
+      variance += (d - mean) * (d - mean);
+    }
+    final jitter = math.sqrt(variance / _pulses.length) / mean;
+    _regularity = (1 - jitter / .22).clamp(0.0, 1.0);
     _bpm = _pulses.every((d) => (d - mean).abs() <= mean * .1)
         ? 60 * _rate / (_hop * mean)
         : 0;
