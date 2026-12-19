@@ -3,6 +3,7 @@ import 'dart:math';
 import 'audio.dart';
 import 'director.dart';
 import 'music.dart';
+import 'stage.dart';
 
 enum Pipeline { continuum, classic }
 
@@ -46,6 +47,7 @@ typedef Config = ({
   double dropFx,
   double speed,
   double roll,
+  double details,
   Palette palette,
   bool morph,
   bool dynamicColor,
@@ -62,6 +64,7 @@ const Config defaults = (
   dropFx: .8,
   speed: .35,
   roll: 0.0,
+  details: .8,
   palette: Palette.automatic,
   morph: true,
   dynamicColor: true,
@@ -82,6 +85,7 @@ class Continuum {
   final Random _random;
   late final double seed;
   final music = Music();
+  var stage = Stage();
   World world = World.filament;
   final weights = <double>[0, 0, 1, 0, 0, 0]; // World.index order
   final _inks = List.filled(9, 0.0);
@@ -110,10 +114,14 @@ class Continuum {
   double get strain => _strain;
   (double, double, double, double) _anchor = (0, 0, 0, 0);
 
-  void ingest(double dt, AudioFrame raw) => music.step(dt, raw);
+  void ingest(double dt, AudioFrame raw) {
+    music.step(dt, raw);
+    stage.receive(raw);
+  }
 
   void resetAudio() {
     music.reset();
+    stage = Stage();
     _seen = 0;
     _eventAge = 100;
     _release = _strain = 0;
@@ -307,6 +315,7 @@ class Continuum {
   /// Arguments are display seconds and the de-jittered envelope, not raw FFT.
   void step(double dt, AudioFrame a, Config c) {
     final r = c.reactivity;
+    stage.step(dt, a);
     final k = 1.32 - .69 * r;
     double low(double v, double target, double tau) =>
         _cold ? target : _approach(v, target, dt, tau * k);
@@ -351,7 +360,6 @@ class Continuum {
           ? target
           : _approach(weights[w.index], target, dt, tau);
     }
-    _cold = false;
     // Integrals prevent even a small change in sound from changing phase.
     final force =
         (.35 + .95 * r) * (.31 * a.beat + .67 * a.foundation + .29 * a.flux);
@@ -376,18 +384,26 @@ class Continuum {
     );
     _activity = _approach(_activity, pace, dt, 1.15);
     _bloom = max(_release, _bloom * exp(-dt / 1.85));
-    final room = .05 + .64 * _activity * (1 - .68 * _strain * c.dropFx);
+    // Bass periodicity bypasses the old aperture gate. A compressed kick can
+    // have almost no positive spectral flux, even during a sustained drop.
+    final room = max(
+      .045 + .72 * _activity * (1 - .68 * _strain * c.dropFx),
+      .06 + 1.09 * stage.pressure,
+    );
     final target = c.mode == Mode.adaptive && !_manual
         ? _sat(room + 1.52 * _bloom)
         : 1.0;
-    _opening = _cold && c.mode != Mode.adaptive
+    _opening = (_cold && c.mode != Mode.adaptive)
         ? 1
         : _approach(
             _opening,
             target,
             dt,
-            target > _opening ? 1.08 / (1 + 3.3 * _bloom) : 1.9,
+            target > _opening
+                ? 1.08 / (1 + 3.3 * _bloom + 1.65 * stage.pressure)
+                : 1.9,
           );
+    _cold = false;
     _gliss = _approach(_gliss, a.slide, dt, a.slide == 0 ? .34 : .09);
     // Integrate limited speeds. Neither a slider nor a scene weight can
     // retroactively scale distance already travelled. Roll is a bounded sway.
@@ -485,6 +501,7 @@ class Continuum {
       _opening,
       _roll,
       _gliss,
+      ...stage.packet(c.details),
     ];
   }
 }

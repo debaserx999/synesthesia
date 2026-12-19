@@ -49,6 +49,49 @@ uniform float uWave;
 uniform float uOpening;
 uniform float uRoll;
 uniform float uSlide;
+uniform float uPressure;
+uniform float uKick;
+uniform float uKickAge;
+uniform float uPan;
+uniform float uSide;
+uniform float uAirPan;
+uniform float uAirSide;
+uniform float uDetails;
+uniform float uPitch0;
+uniform float uPan0;
+uniform float uGain0;
+uniform float uSlope0;
+uniform float uTail0;
+uniform float uPitch1;
+uniform float uPan1;
+uniform float uGain1;
+uniform float uSlope1;
+uniform float uTail1;
+uniform float uPitch2;
+uniform float uPan2;
+uniform float uGain2;
+uniform float uSlope2;
+uniform float uTail2;
+uniform float uTickPan0;
+uniform float uTone0;
+uniform float uTick0;
+uniform float uLife0;
+uniform float uSalt0;
+uniform float uTickPan1;
+uniform float uTone1;
+uniform float uTick1;
+uniform float uLife1;
+uniform float uSalt1;
+uniform float uTickPan2;
+uniform float uTone2;
+uniform float uTick2;
+uniform float uLife2;
+uniform float uSalt2;
+uniform float uTickPan3;
+uniform float uTone3;
+uniform float uTick3;
+uniform float uLife3;
+uniform float uSalt3;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -94,7 +137,10 @@ vec4 field(vec3 p, mat2 hinge, mat2 tilt, float fold, float evolve, float sheet)
     lobe=mix(lobe,petal,evolve);
     float ripples=sin(3.*a+.9*z+.33*uTime)+.56*cos(5.*a-.66*z);
     vec2 crossSection=rad*vec2(cos(lobe),sin(lobe));
-    float bore=1.46-.095*uBass+.22*cos(1.83*z+.14*uTravel);
+    // Hard kicks split individual facets along a travelling compression front.
+    // Advect in local depth: no angular impulse or camera zoom on an attack.
+    float shock=uPressure*uKick*line(localZ-9.*uKickAge,.81);
+    float bore=1.46-.095*uBass+.22*cos(1.83*z+.14*uTravel)+shock*(.13+.19*cos(8.*a));
     float open=.5+.5*cos(.45*z+.35*uDrift);
     float lane=1.61+(.13+.15*open)*ripples+.12*sin(z*1.27)-.13*uBass+.66*open*open;
     bore=mix(bore,lane+.25,uVelocity);
@@ -122,6 +168,13 @@ vec4 field(vec3 p, mat2 hinge, mat2 tilt, float fold, float evolve, float sheet)
         float cut=abs(prism+.033)-(.023+.02*uBass);
         float d=mix(crystal,cut,uPrism);
         d=mix(d,length(p*vec3(.64,1.,1.))-.417,.39*uFractal*sq(1.-evolve));
+        // Let large bevelled slabs take over. Limit the tiny reflected facets
+        // on dense passages; otherwise they turn into shimmering pixel noise.
+        float slab=max(max(p.x-.76,p.z-.105),max(p.y-.26,p.x+.73*p.y-.82));
+        float split=abs(p.x-.44+.19*p.y)-.029-.037*shock;
+        float heavy=uPressure*(1.-uPrism);
+        d=mix(d,max(slab,-split),heavy*.92);
+        d+=heavy*.086*max(0.,float(j)-1.);
         if(d*scale<dist) {
             dist=d*scale;
             material=float(j)+.51*p.x;
@@ -213,7 +266,10 @@ vec3 vault(vec2 uv,float film,float phase,float relief) {
         vec3 chrome=(foil+.18)*(1.6*glint+.74*rim);
         chrome+=(.27+dye(coat-1.4))*line(abs(band)-.16,.015)*iridescence;
         vec3 enamel=(.024+tint*.66)*(.065+.61*diffuse*diffuse);
-        c=(chrome+enamel)*ao;
+        float hard=uPressure*uFractal;
+        c=(chrome*(1.-.49*hard)+enamel)*ao;
+        float shock=line(t-9.*uKickAge,.81)*uKick*hard;
+        c+=(edge()+.25)*shock*(.16+.81*rim+.28*diffuse);
         c+=(lamp+.18)*line(h.y,.0015)*(1.3+1.85*uHigh+2.*uFlux);
         // Racing lines are engraved in the displaced wall, not a skybox.
         vec2 lane=p.xy-orbit(p.z);
@@ -439,11 +495,14 @@ vec3 ejecta(vec3 under,vec2 p,float age,float seed,float gain) {
 // exactly the next turn's beginning. Model the folded lip, fine ribs and the
 // reflection in the membrane in the same coordinates, including during bloom.
 vec3 nacre(vec2 p, float radius, out float relief) {
-    vec2 v=(p+vec2(.075,-.026)*radius)/radius;
+    vec2 v=p/radius;
     float unfurl=.5+.5*sin(.68*uBreath+.38*uSilk+2.1*uShape);
-    v.x*=.94-.23*unfurl;
-    v.y*=.95+.23*unfurl;
-    v.y+=.26*uSlide*sin(3.4*v.x+.8)*exp(-2.*dot(v,v));
+    // Spiral -> standing-wave petals -> intertwined shells. Angles at the
+    // seam differ by a whole turn; each closed mode uses integer harmonics.
+    float resonance=smoothstep(.27,.77,.38*uChroma+.36*uPrism+.34*uFractal+.44*uHigh+.23*uSide);
+    float knot=smoothstep(.34,.94,.36*uFilament+.29*uWidth+.27*uMid+.05*uSlide+.22*sin(.5*uBreath));
+    float closed=max(resonance,knot);
+    v+=vec2(.075,-.026)*(1.-closed);
     float a=atan(v.y,v.x+.000001)+pi;
     float r=length(v);
     float pixel=2./(uSize.y*radius);
@@ -454,16 +513,43 @@ vec3 nacre(vec2 p, float radius, out float relief) {
     for (int i=0;i<4;++i) {
         float arc=a+float(i)*tau;
         float s=arc-1.37;
-        float rho=.73*exp(-pitch*s);
+        float layer=float(i);
+        float rho=.78*exp(-pitch*s);
         float lift=uRipple*cos(2.6*s)+uWave*sin(2.6*s);
         float gate=smoothstep(0.,1.84,s)*(1.-smoothstep(15.,22.,s));
         float bend=sin(s*1.8-.64*uSilk)+.63*sin(.9*s+.41*uTime+uSeed*tau);
         float phase=(9.+floor(4.*uSeed))*s+.95*bend+.55*sin(2.2*s+.47*uTime)+.66*uSlide;
+        float node=sin(3.*a+.39*uBreath+layer*1.35);
+        float tide=cos(5.*a-.31*uSilk+.63*node+layer*.48);
+        float voice=uSlide*cos(2.*a+.7*layer)+uDetails*uPan*sin(a);
+        float ridge=sin(6.*a+.77*node+.72*layer+uMid);
+        float sway=sin(2.*a+uBreath*.63+layer*1.46);
+        float bell=.57-.075*layer+.21*node+.065*tide+.075*ridge*uMid;
+        float loop=.56+.245*sway+.102*sin(3.*a-.66*uSilk+.84*layer)+.032*tide;
+        float wave=cos(4.*a+.65*layer)*uRipple+sin(4.*a+.65*layer)*uWave;
+        float ring=mix(bell,loop,knot)+.073*wave+.10*voice;
+        // Displace each section independently; the bounding axes stay fixed.
+        float lobe=sin(phase+.82*uMid+lift)+.52*cos(2.*s-uBreath);
         float petal=.5+.5*cos(phase);
         float crest=pow(petal,.6+.83*uFractal);
         float tilt=sin(.87*s+.47*uBreath+.7*bend);
-        float core=rho*(1.+.107*bend+.072*lift+(.026+.09*unfurl)*sin(phase+.5*tilt));
+        float core=rho*(1.+.107*bend+.118*lift+(.026+.09*unfurl)*lobe+.12*voice);
         float width=rho*(.095+.18*crest+.073*tilt+.074*lift+.065*uMid+.042*uChroma+.065*unfurl)*gate;
+        // When joining a finite helix into closed orbits, use a smooth
+        // cross-seam neighbourhood for the open lip, never an atan cut.
+        float join=smoothstep(0.,.52,min(a,tau-a));
+        float weld=mix(closed,1.,(1.-join)*smoothstep(0.,.22,closed));
+        core=mix(core,ring,weld);
+        width=mix(width,.036+.102*sq(.5+.5*tide)+.026*sq(wave)+.037*(1.-knot),weld);
+        width=max(.001,width);
+        gate=mix(gate,1.-.13*layer,weld);
+        // Interpolate the phase offset only. The angular carrier must keep
+        // integer winding, otherwise the folds race around during a morph.
+        float carrier=(9.+floor(4.*uSeed))*s;
+        phase=carrier+mix(phase-carrier,2.*ridge+1.2*sway+.71*tide,weld);
+        tilt=mix(tilt,node,weld);
+        bend=mix(bend,tide,weld);
+        crest=mix(crest,.5+.5*sway,weld);
         float dist=r-core;
         float h=dist/max(width,pixel);
         float edgeD=abs(dist)-width;
@@ -475,20 +561,95 @@ vec3 nacre(vec2 p, float radius, out float relief) {
         float aa=smoothstep(2.,17.,width/pixel);
         float groove=sin(34.*q+3.*sin(fold)+4.*s);
         float fibre=aa*pow(.5+.5*groove,5.);
-        float pulse=.5+.5*cos(.97*s-1.7*uSilk+2.*q);
+        float pulse=.5+.5*cos(s+2.*q-1.7*uSilk+weld*(node+layer));
         float shine=pow(streak,8.)*(.09+.53*pearl)+.37*pow(pearl,10.);
         float veil=.026+.09*sq(streak)+.16*fibre*(.24+pearl)+shine;
         float glint=line(edgeD,.55*pixel+.0025*rho)+.16*line(edgeD,3.*pixel+.014*rho);
         float thread=line(dist-.62*width*sin(fold*.49+.6*uTime),pixel*.62+.001);
-        vec3 pigment=dye(.75*s+.96*tilt+.88*q+.6*uTime);
+        vec3 pigment=dye(s+weld*(tide+layer)+.96*tilt+.88*q+.6*uTime);
         vec3 rim=mix(pigment,edge()+.17,.48+.33*crest);
         float spark=pow(pulse,6.)*(uBeat+.7*uFlux+1.2*abs(uSlide));
         float lamp=.42+.43*crest+.67*sq(pulse)+1.26*spark;
-        float depth=gate*smoothstep(.035,.22,rho);
+        float depth=gate*mix(smoothstep(.035,.22,rho),.74,weld);
         light+=depth*lamp*((pigment+.055)*face*veil+rim*(glint*(.26+.69*pearl)+.12*thread));
         relief=max(relief,depth*face*(.32+.68*streak));
     }
     return light;
+}
+
+// A ridge has a head (current pitch) and a slower tail. The horizontal lane
+// follows pan, while the *signed* change of pitch draws the climbing or
+// falling stroke. Stationary notes only leave a fine, low-energy filament.
+vec3 cantus(vec2 p,float slot,float pitch,float pan,float gain,float slope,float tail) {
+    if(gain<.008) return vec3(0.);
+    float glide=sat(1.26*abs(slope)+3.*abs(pitch-tail));
+    float lane=slot-1.;
+    float reach=.52+.65*glide+.21*uSide;
+    float x=1.14*pan+(.63*lane+.15*sin(.46*uSilk+slot*2.))*(1.-abs(pan));
+    float u=(p.x-x)/reach+.5;
+    if(u<-.08 || u>1.08) return vec3(0.);
+    float t=clamp(u,0.,1.);
+    float sinT=sin(pi*t);
+    float s=slot*2.14+.54*uSilk;
+    float y=.62-1.31*mix(tail,pitch,t)-.43*slope*(t-.5)+.21*lane;
+    y+=sinT*(.18*sin(s+3.3*t)+.056*cos(6.*t-s))+.05*sin(s);
+    float d=p.y-y;
+    if(abs(d)>.28) return vec3(0.);
+    float pix=1.45/uSize.y;
+    float lobe=sinT*(.057+.062*glide)*sin(4.5*t+s+.75*sin(t*3.+s));
+    float filament=line(d,pix)+.65*line(d-lobe,pix)+.4*line(d-.56*lobe,.74*pix);
+    float lace=line(d-.35*lobe,.013+.43*abs(lobe));
+    float tip=line(length(vec2((u-.96)*reach,d)),.011+.008*glide)*(1.-smoothstep(1.,1.08,u));
+    float energy=gain*(.38+2.63*glide);
+    vec3 pigment=mix(dye(t*3.+s),edge(),.43)+.10;
+    return energy*(pigment*(max(0.,sinT)*(filament+.25*lace)+.85*tip)+.35*tip);
+}
+
+// A transient grows from a fixed stereo location, rather than following
+// the pan of the next note. Its rays split, throw hot tips and cool down.
+vec3 fissure(vec2 p,float pan,float tone,float gain,float age,float salt) {
+    if(age>.68 || gain<.03) return vec3(0.);
+    float pos=1.31*pan+(.82-1.64*salt)*max(0.,1.-3.2*abs(pan));
+    vec2 d=p-vec2(pos,.56-1.08*tone+.37*sin(salt*32.));
+    float r=length(d);
+    float front=(.17+.26*gain)*(1.-exp(-13.*age));
+    if(r>front+.13) return vec3(0.);
+    float a=atan(d.y,d.x+.00001)+pi+salt*8.;
+    float n=9.+floor(9.*tone);
+    float ray=a*n/tau+.13*sin(59.*r+salt*31.)+.048*sin(127.*r);
+    float random=hash(vec2(mod(floor(ray),n),salt));
+    float span=front*(.33+.67*random);
+    float arc=(fract(ray)-.5)*tau*r/n;
+    float pixel=1.4/uSize.y;
+    float slash=line(arc,pixel+.0014*random)*(1.-smoothstep(.3*span,span+.001,r));
+    float tip=line(length(vec2(arc,r-span)),pixel*1.3+.002*random);
+    float fire=exp(-6.4*age)*gain*(1.-smoothstep(.37,.68,age));
+    return fire*((edge()+.35)*(slash+2.4*tip+2.*line(r,.028))
+                 +dye(salt*7.+tone)*(.55*line(r,.086)+1.26*tip));
+}
+
+vec3 stageLight(vec2 p) {
+    float side=clamp(p.x*2.,-1.,1.);
+    float air=uAirSide*sat(.64+side*uAirPan*1.6);
+    float wing=.45+.47*uSide+.26*air;
+    vec2 q=p-vec2(.31*uPan,.04*uSlide);
+    float contour=length(q*vec2(.73,1.)) - wing;
+    float a=atan(q.y,q.x+.00001);
+    float billow=.15*sin(a*3.+uSilk)+.067*cos(a*5.-uTime);
+    vec3 mist=mix(base(),edge(),.46)*air*line(contour-billow,.16)*.12;
+    vec2 cells=(p+vec2(.017*uTime,.044*uSilk))*14.;
+    float rnd=hash(floor(cells));
+    vec2 pt=fract(cells)-vec2(.24+.52*rnd,.5+.25*sin(16.*rnd+uTime));
+    float sun=pow(.5+.5*sin(rnd*71.+uTime*2.5),4.);
+    mist+=(edge()+.17)*air*sun*line(length(pt),.024+.046*sq(rnd))*line(contour-billow,.33);
+    vec3 notes=cantus(p,0.,uPitch0,uPan0,uGain0,uSlope0,uTail0)
+              +cantus(p,1.,uPitch1,uPan1,uGain1,uSlope1,uTail1)
+              +cantus(p,2.,uPitch2,uPan2,uGain2,uSlope2,uTail2);
+    vec3 sparks=fissure(p,uTickPan0,uTone0,uTick0,uLife0,uSalt0)
+               +fissure(p,uTickPan1,uTone1,uTick1,uLife1,uSalt1)
+               +fissure(p,uTickPan2,uTone2,uTick2,uLife2,uSalt2)
+               +fissure(p,uTickPan3,uTone3,uTick3,uLife3,uSalt3);
+    return mist+notes+sparks*1.53;
 }
 
 void main() {
@@ -559,6 +720,7 @@ void main() {
     if(uAge<2.55 && spray>.001) c=ejecta(c,uv,uAge,uOrigin,spray);
     float glint=event(6.)*uRelease;
     c+=edge()*glint*(.07+.23*exp(-2.1*r*r));
+    if(uDetails>.001) c+=uDetails*stageLight(uv);
     float negative=event(5.)*uRelease*uDynamic;
     c=mix(c,vec3(dot(c,vec3(.299,.587,.114)))*1.4,negative);
     float contrast=1.-.47*uTension*uTension+.53*uRelease;

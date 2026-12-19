@@ -1,6 +1,6 @@
 name: aura_synesthesia
 description: Synesthesia — shared audio-reactive shader wallpaper and Dashboard controls for Denial.
-version: 0.2.1
+version: 0.3.0
 publish_to: none
 environment:
   sdk: ^3.13.0

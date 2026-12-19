@@ -63,6 +63,14 @@ const _roll = SliderOption(
   step: 1,
   unit: '%',
 );
+const _details = SliderOption(
+  'aura_synesthesia.details',
+  initial: 80,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
 const _palette = ChoiceOption('aura_synesthesia.palette', initial: 'automatic');
 const _morph = SwitchOption('aura_synesthesia.morph', initial: true);
 const _dynamicColor = SwitchOption(
@@ -115,6 +123,7 @@ final class SynesthesiaWallpaper implements ShellSurface {
           dropFx: _dropFx.watch(ref) / 100,
           speed: _speed.watch(ref) / 100,
           roll: _roll.watch(ref) / 100,
+          details: _details.watch(ref) / 100,
           palette: _named(Palette.values, _palette.watch(ref)),
           morph: _morph.watch(ref),
           dynamicColor: _dynamicColor.watch(ref),
@@ -234,6 +243,13 @@ final class SynesthesiaSettings implements ShellSettingsPage {
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
       SettingsRow(_reactivity, label: ru ? 'Отклик' : 'Reactivity'),
       SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
+      SettingsRow(
+        _details,
+        label: ru ? 'Пространственные детали' : 'Spatial detail',
+        description: ru
+            ? 'Continuum: тональные линии, искры и стереоореол. Ноль оставляет только основную форму.'
+            : 'Continuum: tonal ribbons, sparks and stereo halo. Zero leaves the core alone.',
+      ),
       SettingsRow(
         _speed,
         label: ru ? 'Скорость полёта' : 'Travel speed',
@@ -704,6 +720,11 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                             ),
                           ),
                       ],
+                    ),
+                    _Level(
+                      option: _details,
+                      label: ru ? 'Детали' : 'Detail',
+                      preview: (v) => engine.previewDetails = v,
                     ),
                     _Level(
                       option: _speed,

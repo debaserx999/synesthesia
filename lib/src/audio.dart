@@ -5,7 +5,10 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Only these scalars cross into the rendering isolate. [level] is unscaled
+import 'pulse.dart';
+import 'spatial.dart';
+
+/// Only descriptors cross into the rendering isolate. [level] is unscaled
 /// stereo RMS. [bpm] is zero without a regular pulse; [slide] is signed.
 class AudioFrame {
   const AudioFrame({
@@ -24,6 +27,9 @@ class AudioFrame {
     this.regularity = 0,
     this.density = 0,
     this.slide = 0,
+    this.space = const SpatialFrame(),
+    this.pressure = 0,
+    this.kick = 0,
   });
 
   final double bass, mids, high, energy, beat, flux, width, bpm, level;
@@ -39,6 +45,8 @@ class AudioFrame {
   /// Consistency of inter-beat intervals and recent rate of smaller attacks.
   final double regularity, density;
   final double slide;
+  final SpatialFrame space;
+  final double pressure, kick;
 }
 
 /// A single owner for capture and analysis. Start/stop are safe to repeat,
@@ -317,6 +325,8 @@ class AudioAnalyzer {
   final _re = Float64List(_n), _im = Float64List(_n);
   final _prior = Float64List(_hop);
   final _slides = _Slides();
+  final _space = SpatialAnalyzer();
+  final _rhythm = PulseTracker();
   static final _cos = List.generate(_n, (k) => math.cos(2 * math.pi * k / _n));
   static final _sin = List.generate(
     _hop,
@@ -353,6 +363,8 @@ class AudioAnalyzer {
     _right.fillRange(0, _n, 0);
     _prior.fillRange(0, _hop, 0);
     _slides.reset();
+    _space.reset();
+    _rhythm.reset();
     _position = _used = _tick = 0;
     _lastBeat = _lastEvent = -100;
     _average = _beat = _bpm = 0;
@@ -387,8 +399,11 @@ class AudioAnalyzer {
   void _sample(ByteData data, int i) {
     _left[_position] = data.getInt16(i, Endian.little) / 32768;
     _right[_position] = data.getInt16(i + 2, Endian.little) / 32768;
+    _space.add(_left[_position], _right[_position]);
     _position = (_position + 1) % _n;
     if (_position % _hop == 0) {
+      // A 20 ms worker tick may contain more than one 21.33 ms hop when
+      // PipeWire batches writes. Keep the strongest short attack until take().
       _frame = _analyze();
       updated = true;
     }
@@ -409,9 +424,11 @@ class AudioAnalyzer {
       side += (l - r) * (l - r);
     }
     final rms = math.sqrt(total / (2 * _n));
+    var spatial = _space.take();
     if (rms < .00012) {
       _prior.fillRange(0, _hop, 0);
       _slides.reset();
+      _rhythm.step(0, 0, 0, 0, 0);
       _beat = 0;
       _average *= .94;
       if (_tick - _lastBeat > 55) _forgetTempo();
@@ -482,7 +499,30 @@ class AudioAnalyzer {
     // bins 1..4 relative to the full stereo signal so that a missing kick
     // doesn't grow back when the band AGC catches up with the breakdown.
     final support = math.sqrt(sub / (powerSum + .000003));
+    _rhythm.step(
+      math.sqrt(sub),
+      math.sqrt(low),
+      math.sqrt(mid),
+      math.sqrt(top),
+      flux,
+    );
+    if (updated && _frame.space.tick > spatial.tick) {
+      final attack = _frame.space;
+      spatial = SpatialFrame(
+        pan: spatial.pan,
+        width: spatial.width,
+        highPan: spatial.highPan,
+        highWidth: spatial.highWidth,
+        voices: spatial.voices,
+        tick: attack.tick,
+        tickPan: attack.tickPan,
+        tickTone: attack.tickTone,
+      );
+    }
     return AudioFrame(
+      space: spatial,
+      pressure: _rhythm.strength,
+      kick: updated ? math.max(_frame.kick, _rhythm.kick) : _rhythm.kick,
       bass: bass,
       subBass: .22 * bass + .78 * support,
       mids: _mids.map(math.sqrt(mid)),
