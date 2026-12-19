@@ -123,6 +123,16 @@ uniform float uShatter;
 uniform float uShear;
 uniform float uBreakPan;
 uniform float uChaos;
+uniform float uExpression;
+uniform float uNacre;
+uniform float uLeadPitch;
+uniform float uLeadSlope;
+uniform float uLeadPan;
+uniform float uLead;
+uniform float uVibrato;
+uniform float uArticulation;
+uniform float uMotion;
+uniform float uPreview;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -619,6 +629,50 @@ vec3 nacre(vec2 p, float radius, out float relief) {
     return light;
 }
 
+// One continuous fluted ribbon. Sample successive turns with an unwrapped
+// arc coordinate. The lips vanish at both ends, not at the atan seam.
+vec3 cantilena(vec2 p, float radius, out float relief) {
+    float note=uLeadPitch-.5;
+    float lift=.82*note+.18*uLeadSlope;
+    vec2 q=p/radius-vec2(.17*uLeadPan,-.08*lift);
+    q=spin(.39*uLeadPan-.51*lift)*q;
+    q.y/=1.+.38*lift;
+    float angle=atan(q.y,q.x+.000001)+pi;
+    float r=length(q);
+    float aa=2./(uSize.y*radius);
+    vec3 light=vec3(0.);
+    relief=0.;
+    for(int j=0;j<4;j++) {
+        float s=angle+float(j)*tau;
+        float fade=smoothstep(.0,2.6,s)*(1.-smoothstep(17.,24.,s));
+        float twist=2.65*s-.32*uSilk+2.7*lift+.62*sin(.73*s+uSeed*tau);
+        float curl=sin(twist);
+        float ac=sin(5.*s-.7*uTime+1.9*note);
+        float wave=.022*uVibrato*sin(19.*s-4.*uTime);
+        float stria=10.*s+1.22*curl+.44*ac+uArticulation*sin(3.*s);
+        float rho=1.04*exp(-s*(.143-.054*lift));
+        float core=rho*(1.+.125*curl+.075*ac+wave+.076*uLeadSlope*sin(1.44*s));
+        float width=max(aa,rho*fade*(.136+.196*sq(.5+.5*cos(twist))+.11*uLead+.045*ac));
+        float d=r-core, rim=abs(d)-width;
+        float t=clamp(d/width,-1.,1.);
+        float face=1.-smoothstep(-aa,aa,rim);
+        float flute=stria+t*(2.9+1.24*curl)+.63*sin(3.*t+twist);
+        float sheen=.5+.5*cos(flute);
+        float pearl=.5+.5*sin(4.*t+1.6*curl+.43*ac);
+        float silk=pow(.5+.5*cos(49.*t+5.*flute),6.)*smoothstep(10.,32.,width/aa);
+        float rimLight=line(rim,.86*aa+.002*rho)+.12*line(rim,5.*aa+.009*rho);
+        float ridge=line(d-width*.67*sin(.52*flute),.66*aa+.001);
+        vec3 dye0=mix(base(),edge(),.14+.75*pearl);
+        vec3 ivory=mix(edge(),vec3(1.),.31+.46*sheen);
+        float luster=.29+.78*uLead+.32*uArticulation+.07*uBass;
+        float glow=face*(.073+.24*sq(sheen)+.32*silk+.88*pow(sheen,12.)*pearl);
+        float spec=rimLight*(.24+.78*pearl)+ridge*.28+.48*face*pow(pearl*sheen,5.);
+        light+=fade*luster*(dye0*glow+ivory*spec+dye0*.065*line(rim,.07*rho+.012));
+        relief=max(relief,fade*face*(.34+.66*sheen));
+    }
+    return light;
+}
+
 // XY is a displacement in the common optical field; Z is local radiance.
 // Release energy on the moving front, never as an isolated star sprite.
 vec3 impulse(vec2 p,float pan,float tone,float gain,float age,float salt) {
@@ -964,11 +1018,18 @@ void main() {
     vec2 uv=spin(uRoll)*((2.*FlutterFragCoord().xy-uSize)/uSize.y);
     vec3 fieldMotion=vec3(0.);
     if(uTrails>.001) fieldMotion=response(uv)*uTrails;
-    uv+=fieldMotion.xy;
+    uv+=fieldMotion.xy*(1.-.94*uNacre);
     float wave=line(length(uv)-3.7*uKickAge,.24)*uKick;
-    uv*=1.-.047*wave-.029*uAccent;
+    uv*=1.-(.047*wave+.029*uAccent)*(1.-uNacre);
+    // A front on the first plausible bass return; the confirmed event
+    // continues the motion, never restarts this wave or spends a second drop.
+    if(uExpression>.5) {
+        float front=uPreview*line(length(uv)-1.48*(1.-uPreview),.37)*(1.-uNacre);
+        uv*=1.-.079*front;
+        fieldMotion.z+=.43*front;
+    }
     float solid=sat(uMonolith+uCathedral+uRupture);
-    float tear=uRupture+uChaos*uShatter*.16*(1.-solid)*uFx;
+    float tear=uRupture+uChaos*uShatter*.16*(1.-solid)*uFx*(1.-uNacre);
     vec3 cut=vec3(uv,0.);
     if(tear>.0001) cut=fault(uv,tear);
     uv=cut.xy;
@@ -987,17 +1048,21 @@ void main() {
     vec3 c=vec3(0.);
     float relief=0.;
     if(mantle<1.) {
-    // Open from the ridges, not by scaling a fullscreen picture. The shell
-    // remains a stable point of fixation until the music fills the frame.
-    float open=smoothstep(.20,.86,uOpening);
+    // In Expression only a *selected* Nacre folds the aperture. Quiet
+    // music never erases a held material, regardless of rhythmic pressure.
+    float open=uExpression>.5 ? 1.-uNacre : smoothstep(.20,.86,uOpening);
     float radius=.62+.24*uOpening+.42*open+.022*sin(uBreath)+.024*uRipple+2.75*uPass;
     vec3 shell=vec3(0.);
     float passage=smoothstep(.01,.21,uPass)*(1.-smoothstep(.32,.69,uAge));
-    if ((open<1. || passage>0.) && r<2.2*radius) shell=nacre(uv,radius,relief);
-    float membrane=max(1.-smoothstep(.34,.91,open),passage)*(1.-smoothstep(.12,.93,uSpace));
+    if(uExpression>.5) {
+        passage=0.;
+        radius=.92+.49*(uLeadPitch-.5)+.12*uLeadSlope+.63*open;
+        if (uNacre>.045 && r<2.25*radius) shell=cantilena(uv,radius,relief);
+    } else if ((open<1. || passage>0.) && r<2.2*radius) shell=nacre(uv,radius,relief);
+    float membrane=max(1.-smoothstep(.34,.91,open),passage)*(1.-smoothstep(.12,.93,uSpace)*(1.-uExpression));
     membrane*=mix(1.,smoothstep(.12+uPass*.95,.22+uPass*1.3,r),passage);
     vec3 haze=(base()+.034)*.024*exp(-3.*r*r/(radius*radius));
-    float aperture=.17+.42*open+1.7*open*open+.16*relief+1.6*uPass;
+    float aperture=.17+.42*open+1.7*open*open+.16*relief+1.6*uPass*(1.-uExpression);
     float window=smoothstep(.0,.75,open)*mix(1.-smoothstep(.58*aperture,aperture,r),1.,smoothstep(.82,1.,open));
     if (window>0.) {
         vec2 p=uv*(1.+.055*uTension*uTension-.055*implosion-.034*dimension);
@@ -1041,7 +1106,7 @@ void main() {
             c+=edge()*.19*bridge*line(film-boundary,.024);
         }
     }
-    c=c*window*(1.-smoothstep(.56,.99,uSpace))+(shell+haze)*membrane;
+    c=c*window*(1.-smoothstep(.56,.99,uSpace)*(1.-uExpression))+(shell+haze)*membrane;
     }
     if(mantle>0.) {
         // A second fold can turn a moving slab into a lancet or split it
@@ -1067,19 +1132,20 @@ void main() {
     c+=edge()*glint*(.07+.23*exp(-2.1*r*r));
     // Reflections stay on the existing material; in empty space waves light
     // the stereo dust instead. No overlaid fireworks or frozen snapshots.
-    float hit=fieldMotion.z+.75*wave;
+    float hit=(fieldMotion.z+.75*wave)*(1.-.91*uNacre);
     c+=hit*(.92*c+.48*edge()*sqrt(max(c,vec3(0.))));
     if(uDetails>.001) c+=(1.-.86*solid)*uDetails*sky(uv)*(1.+2.4*hit);
     if(uTrails>.001) {
         vec3 ink=stroke(uv,0.,vec2(uPan0,uPitch0),vec2(uMidPan0,uMidPitch0),vec2(uTailPan0,uTail0),uSlope0,uGain0)
                 +stroke(uv,1.,vec2(uPan1,uPitch1),vec2(uMidPan1,uMidPitch1),vec2(uTailPan1,uTail1),uSlope1,uGain1)
                 +stroke(uv,2.,vec2(uPan2,uPitch2),vec2(uMidPan2,uMidPitch2),vec2(uTailPan2,uTail2),uSlope2,uGain2);
-        c+=(1.-.93*solid)*uTrails*ink*(.66+relief+.61*hit);
+        c+=(1.-.93*solid)*(1.-.79*uNacre)*uTrails*ink*(.66+relief+.61*hit);
     }
     float negative=event(5.)*uRelease*uDynamic;
     c=mix(c,vec3(dot(c,vec3(.299,.587,.114)))*1.4,negative);
     float contrast=1.-.47*uTension*uTension+.53*uRelease+.21*uAccent;
     float gain=uIntensity*(.98+.41*uEnergy+.06*uBeat+.08*uDrive)*contrast;
+    gain*=1.+uExpression*(1.-uNacre)*(.38*uMotion-.15);
     c*=gain/(1.+.23*r*r);
     c=1.-exp(-max(c,vec3(0.)));
     fragColor=vec4(pow(c,vec3(.80)),1.);

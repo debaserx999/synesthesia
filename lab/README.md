@@ -21,7 +21,7 @@ bash lab/render.sh build/tone.wav build/test.mp4 cathedral solar
 bash lab/render.sh build/tone.wav bench adaptive automatic matter
 ```
 
-Вместо WAV подставь путь к локальной записи. Второй аргумент — **новый** путь к MP4 со звуком или `bench` без записи. Далее: `adaptive` или имя мира (`cathedral`, `rupture`, `filament` и т. д.), имя палитры (`automatic`, `monochrome`, `solar` и т. д.), затем `matter`/`momentum`. Имена регистрозависимы; список — `lib/src/{director,continuum}.dart`. По умолчанию — Adaptive, Auto, Matter. Результаты держать в `build/`, не добавлять музыку в Git.
+Вместо WAV подставь путь к локальной записи. Второй аргумент — **новый** путь к MP4 со звуком или `bench` без записи. Далее: `adaptive` или имя мира (`cathedral`, `rupture`, `filament` и т. д.), имя палитры (`automatic`, `monochrome`, `solar` и т. д.), затем `expression`/`matter`/`momentum`. Имена регистрозависимы; список — `lib/src/{director,continuum}.dart`. По умолчанию — Adaptive, Auto, Expression. Результаты держать в `build/`, не добавлять музыку в Git.
 
 `score.dart` декодирует только указанный файл в память (48 кГц, стерео), шаг анализа 1024 пары, симуляция 60 Гц, seed 111. В stderr — время и цели при сменах/дропах. В stdout — полный пакет шейдера на каждый кадр. Для сравнения разных версий без GPU:
 
@@ -40,4 +40,4 @@ bash lab/render.sh build/tone.wav bench adaptive automatic matter
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json bash lab/smoke.sh
 ```
 
-Стенд использует подставные `pactl` и `parec` только в дочернем процессе: синус, затем тишина. Два `SharedFrame` в одной тестовой поверхности проходят Matter → Momentum → Matter. Проверяются новые непустые кадры, смена цели, остановка в тишине, освобождение изображения и выключение при отключении последнего потребителя. Успех — `RUN_OK` и код 0. Это не тест двух физических выходов, настоящего микшера или положения виджетов в Dashboard.
+Стенд использует подставные `pactl` и `parec` только в дочернем процессе: синус, затем тишина. Два `SharedFrame` в одной тестовой поверхности проходят Matter → Momentum → Expression → Matter. Проверяются новые непустые кадры, смена цели, остановка в тишине, освобождение изображения и выключение при отключении последнего потребителя. Успех — `RUN_OK` и код 0. Это не тест двух физических выходов, настоящего микшера или положения виджетов в Dashboard.

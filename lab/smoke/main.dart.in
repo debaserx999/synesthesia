@@ -28,7 +28,7 @@ Future<void> main() async {
   );
   Config options(Pipeline p, World w) => (
     pipeline: p,
-    enabledMask: 511,
+    enabledMask: defaults.enabledMask,
     mode: Mode.locked,
     pinned: w,
     width: 640,
@@ -47,9 +47,15 @@ Future<void> main() async {
   );
   final a = Object(), b = Object();
   try {
-    for (final mode in [Pipeline.matter, Pipeline.momentum, Pipeline.matter]) {
+    for (final mode in [
+      Pipeline.matter,
+      Pipeline.momentum,
+      Pipeline.expression,
+      Pipeline.matter,
+    ]) {
+      if (mode == Pipeline.momentum) engine.detach(a);
       for (final w in mode.worlds) {
-        if (mode == Pipeline.matter) engine.attach(a, options(mode, w));
+        if (mode != Pipeline.momentum) engine.attach(a, options(mode, w));
         engine.attach(b, options(mode, w));
         final old = engine.frames.value;
         await Future<void>.delayed(const Duration(milliseconds: 505));
@@ -66,11 +72,14 @@ Future<void> main() async {
         }
         print('${mode.name}/${w.name} frame=${engine.frames.value} lit=$n');
         if (n < 1000) throw StateError('empty shader');
-        if (w == World.prism) engine.detach(a);
       }
     }
     engine.detach(a);
-    await Future<void>.delayed(const Duration(seconds: 4));
+    // The 34 scenes take at least 17.17 s. Allow the synthetic tone to end
+    // after the last readback, then wait for the silence gate and fade.
+    for (int i = 0; i < 70 && engine.image != null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
     if (engine.opacity != 0 || engine.image != null)
       throw StateError('idle fade');
     final last = engine.frames.value;

@@ -1,6 +1,18 @@
 #!/usr/bin/python
-import math,time,sys,struct
+import math
+import struct
+import sys
+import time
+
 assert '--device=@DEFAULT_MONITOR@' in sys.argv
-b=b''.join(struct.pack('<hh',x,x) for x in [int(16000*math.sin(i*math.pi/128)) for i in range(1024)])
-for i in range(890):
- sys.stdout.buffer.write(b if i<589 else bytes(len(b)));sys.stdout.flush();time.sleep(.0213)
+samples = (int(16000 * math.sin(i * math.pi / 128)) for i in range(1024))
+tone = b''.join(struct.pack('<hh', x, x) for x in samples)
+silence = bytes(len(tone))
+
+# 20 s tone for the four passes, then 7 s of silence for the idle checks.
+packets_per_second = 48000 / 1024
+tone_packets = round(20 * packets_per_second)
+for i in range(tone_packets + round(7 * packets_per_second)):
+    sys.stdout.buffer.write(tone if i < tone_packets else silence)
+    sys.stdout.buffer.flush()
+    time.sleep(1 / packets_per_second)

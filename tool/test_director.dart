@@ -53,7 +53,9 @@ void main() {
       for (int n = 0; n < 320; n++) {
         tick(flow, n < 160 ? vocal : music, c);
         check(
-          p == Pipeline.matter ? flow.world == w : flow.world.index < 6,
+          p != Pipeline.momentum && p.worlds.contains(w)
+              ? flow.world == w
+              : p.worlds.contains(flow.world),
           'filter $w $p',
         );
       }

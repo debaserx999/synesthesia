@@ -11,7 +11,7 @@ import '../tool/test_continuum.dart' show options;
 Future<void> main(List<String> args) async {
   if (args.isEmpty || args.length > 4) {
     stderr.writeln(
-      'score.dart AUDIO [adaptive|WORLD] [automatic|PALETTE] [matter|momentum]',
+      'score.dart AUDIO [adaptive|WORLD] [automatic|PALETTE] [expression|matter|momentum]',
     );
     exitCode = 2;
     return;
@@ -19,7 +19,7 @@ Future<void> main(List<String> args) async {
   final target = args.length > 1 ? args[1] : 'adaptive';
   final pipeline = args.length > 3
       ? Pipeline.values.byName(args[3])
-      : Pipeline.matter;
+      : Pipeline.expression;
   final c = options(
     mode: target == 'adaptive' ? Mode.adaptive : Mode.locked,
     pinned: target == 'adaptive'

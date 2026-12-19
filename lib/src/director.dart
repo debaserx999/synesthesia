@@ -12,6 +12,7 @@ enum World {
   monolith,
   cathedral,
   rupture,
+  nacre,
 }
 
 enum Mode { adaptive, shuffle, locked }

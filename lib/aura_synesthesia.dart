@@ -18,7 +18,10 @@ import 'src/director.dart';
 import 'src/engine.dart';
 
 const _enabled = SwitchOption('aura_synesthesia.enabled');
-const _pipeline = ChoiceOption('aura_synesthesia.pipeline', initial: 'matter');
+const _pipeline = ChoiceOption(
+  'aura_synesthesia.pipeline',
+  initial: 'expression',
+);
 const _mode = ChoiceOption('aura_synesthesia.mode', initial: 'adaptive');
 const _pinned = ChoiceOption('aura_synesthesia.scene', initial: 'velocity');
 const _width = ChoiceOption('aura_synesthesia.width', initial: '1280');
@@ -209,17 +212,30 @@ Map<String, String> _modes(bool ru) => {
   'locked': ru ? 'Одна сцена' : 'Locked',
 };
 
-const _engines = {'matter': '0.5 Matter', 'momentum': '0.4 Momentum'};
+const _engines = {
+  'expression': '0.6 Expression',
+  'matter': '0.5 Matter',
+  'momentum': '0.4 Momentum',
+};
 final _active = [
-  for (final w in World.values)
+  for (final w in Pipeline.matter.worlds)
     SwitchOption('aura_synesthesia.active.${w.name}', initial: true),
 ];
+const _nacre = ChoiceOption('aura_synesthesia.active.nacre', initial: 'auto');
+
 int _mask(WidgetRef ref) {
   int mask = 0;
-  for (final w in World.values) {
+  for (final w in Pipeline.matter.worlds) {
     if (_active[w.index].watch(ref)) mask |= 1 << w.index;
   }
-  return mask == 0 ? defaults.enabledMask : mask;
+  // Auto preserves legacy subsets. Distinguish all nine explicitly selected
+  // without Nacre from the old all-scenes default. Zero still resets the filter.
+  final nacre = 1 << World.nacre.index;
+  return switch (_nacre.watch(ref)) {
+    'on' => mask | nacre,
+    'off' when mask == nacre - 1 => mask | Pipeline.explicitMask,
+    _ => mask,
+  };
 }
 
 extension on Palette {
@@ -262,8 +278,8 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         label: ru ? 'Движок' : 'Engine',
         choices: _engines,
         description: ru
-            ? 'Matter: девять сцен. Momentum: шесть исходных сцен и подбор 0.4.'
-            : 'Matter: nine worlds. Momentum: original six worlds and 0.4 selection.',
+            ? 'Expression: десять сцен, включая Nacre. Matter: девять. Momentum: шесть исходных сцен и подбор 0.4.'
+            : 'Expression: ten worlds including Nacre. Matter: nine. Momentum: the original six and 0.4 selection.',
       ),
       SettingsRow(_mode, label: ru ? 'Режим' : 'Mode', choices: _modes(ru)),
       SettingsRow(
@@ -271,19 +287,31 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         label: ru ? 'Сцена для фиксации' : 'Locked scene',
         choices: {for (final w in World.values) w.name: w.title},
         description: ru
-            ? 'Для трёх новых сцен нужен Matter. В Momentum их заменяет Velocity.'
-            : 'The last three scenes require Matter. Momentum uses Velocity instead.',
+            ? 'Nacre доступна только в Expression. Вместо недоступной сцены временно используется Velocity.'
+            : 'Nacre requires Expression. Unsupported scenes temporarily fall back to Velocity.',
       ),
-      for (final w in World.values)
+      for (final w in Pipeline.matter.worlds)
         SettingsRow(
           _active[w.index],
-          label: 'Matter · ${ru ? "Авто" : "Auto"} · ${w.title}',
+          label: '${ru ? "Авто" : "Auto"} · ${w.title}',
           description: w == World.velocity
               ? (ru
-                    ? 'Только адаптивный режим Matter. Если выключены все, доступны все.'
-                    : 'Only in Matter Adaptive. Turning all off resets the filter.')
+                    ? 'Только адаптивный режим Expression и Matter. Если выключены все, доступны все.'
+                    : 'Only in Expression and Matter Adaptive. Turning all off resets the filter.')
               : '',
         ),
+      SettingsRow(
+        _nacre,
+        label: 'Expression · ${ru ? "Авто" : "Auto"} · Nacre',
+        choices: {
+          'auto': ru ? 'По умолчанию' : 'Default',
+          'on': ru ? 'Включить' : 'Include',
+          'off': ru ? 'Исключить' : 'Exclude',
+        },
+        description: ru
+            ? 'По умолчанию Nacre доступна, если включены все девять других сцен или ни одной.'
+            : 'By default, Nacre is available when all or none of the other nine worlds are enabled.',
+      ),
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
       SettingsRow(_reactivity, label: ru ? 'Отклик' : 'Reactivity'),
       SettingsRow(_dropFx, label: ru ? 'Эффекты на дропах' : 'Drop FX'),
@@ -372,17 +400,13 @@ class _Controls extends ConsumerWidget {
     final mode = _named(Mode.values, _mode.watch(ref));
     final title = theme.text.cardTitle.copyWith(fontSize: 14);
     final label = theme.text.base.copyWith(fontSize: 12);
-    final mask = _mask(ref);
+    final mask = pipeline.adaptiveMask(_mask(ref));
+    final pinned = _named(pipeline.worlds, _pinned.watch(ref));
     void move(int direction) {
       final list = pipeline.worlds
-          .where(
-            (w) =>
-                pipeline == Pipeline.momentum ||
-                mode != Mode.adaptive ||
-                mask & (1 << w.index) != 0,
-          )
+          .where((w) => mode != Mode.adaptive || mask & (1 << w.index) != 0)
           .toList();
-      final i = list.indexOf(engine.world);
+      final i = list.indexOf(mode == Mode.locked ? pinned : engine.world);
       final next = list[i < 0 ? 0 : (i + direction) % list.length];
       if (mode == Mode.locked) _pinned.save(ref, next.name);
       engine.select(next);
@@ -439,19 +463,19 @@ class _Controls extends ConsumerWidget {
             ),
             child: Row(
               children: [
-                for (final p in Pipeline.values)
+                for (final entry in _engines.entries)
                   Expanded(
                     child: _Choice(
-                      label: _engines[p.name]!,
-                      active: p == pipeline,
-                      onTap: () => _pipeline.save(ref, p.name),
+                      label: entry.value,
+                      active: entry.key == pipeline.name,
+                      onTap: () => _pipeline.save(ref, entry.key),
                     ),
                   ),
               ],
             ),
           ),
           const SizedBox(height: 8),
-          const _Preview(),
+          _Preview(pinned: mode == Mode.locked ? pinned : null),
           Row(
             children: [
               _Press(
@@ -467,7 +491,8 @@ class _Controls extends ConsumerWidget {
                     final next =
                         Mode.values[(mode.index + 1) % Mode.values.length];
                     if (next == Mode.locked) {
-                      _pinned.save(ref, engine.world.name);
+                      final world = _named(pipeline.worlds, engine.world.name);
+                      _pinned.save(ref, world.name);
                     }
                     _mode.save(ref, next.name);
                   },
@@ -520,7 +545,8 @@ Duration _motion(BuildContext context) => liquidMotionReducedOf(context)
     : const Duration(milliseconds: 160);
 
 class _Preview extends StatelessWidget {
-  const _Preview();
+  const _Preview({required this.pinned});
+  final World? pinned;
 
   @override
   Widget build(BuildContext context) {
@@ -556,7 +582,7 @@ class _Preview extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        engine.world.title,
+                        (pinned ?? engine.world).title,
                         style: theme.text.cardTitle.copyWith(
                           fontSize: 14,
                           color: const Color(0xffffffff),
@@ -943,15 +969,17 @@ class _Choice extends StatelessWidget {
               const SizedBox(width: 4),
             ],
             Flexible(
-              child: Text(
-                label,
-                style: theme.text.base.copyWith(
-                  fontSize: toggle ? 11 : 12,
-                  color: ink,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: theme.text.base.copyWith(
+                    fontSize: toggle ? 11 : 12,
+                    color: ink,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                  maxLines: 1,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],

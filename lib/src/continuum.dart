@@ -3,17 +3,37 @@ import 'dart:math';
 import 'audio.dart';
 import 'director.dart';
 import 'matter.dart';
+import 'melody.dart';
 import 'music.dart';
 import 'stage.dart';
 
 enum Pipeline {
   matter,
-  momentum;
+  momentum,
+  expression;
 
   static final original = List<World>.unmodifiable(
     World.values.take(World.monolith.index),
   );
-  List<World> get worlds => this == matter ? World.values : original;
+  static final material = List<World>.unmodifiable(
+    World.values.take(World.nacre.index),
+  );
+  List<World> get worlds => switch (this) {
+    momentum => original,
+    matter => material,
+    expression => World.values,
+  };
+
+  // A pre-0.6 all-on mask should include new worlds. Explicit exclusion
+  // of just Nacre must be distinguishable from that legacy value.
+  static const explicitMask = 1024;
+  int adaptiveMask(int raw) {
+    final all = (1 << worlds.length) - 1;
+    final selected = raw & all;
+    if (this == momentum || selected == 0 || (this == expression && raw == 511))
+      return all;
+    return selected;
+  }
 }
 
 /// Swatches are display RGB. The renderer interpolates the **light** in each
@@ -100,6 +120,10 @@ class Continuum {
   final Random _random;
   late final double seed;
   final music = Music();
+  final melody = Melody();
+  double _motion = 0, _lead = 0, _preview = 0;
+  double _note = .5, _direction = 0, _pan = 0, _shimmer = 0, _foldHit = 0;
+  World? _previous;
   var stage = Stage();
   World world = World.filament;
   final weights = List.filled(World.values.length, 0.0)
@@ -136,12 +160,18 @@ class Continuum {
 
   void ingest(double dt, AudioFrame raw) {
     music.step(dt, raw);
+    melody.step(dt, raw);
     stage.receive(raw);
     matter.ingest(dt, raw);
   }
 
   void resetAudio() {
     music.reset();
+    melody.reset();
+    _motion = _lead = _preview = _evidence = 0;
+    _note = .5;
+    _direction = _pan = _shimmer = _foldHit = 0;
+    _challenger = _previous = null;
     stage = Stage();
     matter = Matter();
     _seen = 0;
@@ -158,6 +188,7 @@ class Continuum {
   }
 
   void _aim(World next) {
+    if (next != world) _previous = world;
     world = next;
     _anchor = (music.drive, music.voice, music.detail, _mean);
     _evidence = 0;
@@ -235,13 +266,23 @@ class Continuum {
       return;
     }
     final scores = _affinity();
-    final extended = c.pipeline == Pipeline.matter;
+    final extended = c.pipeline != Pipeline.momentum;
+    final expression = c.pipeline == Pipeline.expression;
     if (extended) scores.addAll(matter.scores);
-    bool allowed(World w) =>
-        worlds.contains(w) &&
-        (!extended ||
-            c.enabledMask & 511 == 0 ||
-            c.enabledMask & (1 << w.index) != 0);
+    if (expression) {
+      // Sustained melodic evidence, not an absence of bass. A quiet pad
+      // should not make the same sculpture appear across every track.
+      scores.add(
+        .10 +
+            2.35 * _sat((_lead - .28) * 1.44) +
+            .54 * music.voice +
+            .23 * _tone -
+            .97 * _motion -
+            .29 * _air,
+      );
+    }
+    final mask = c.pipeline.adaptiveMask(c.enabledMask);
+    bool allowed(World w) => worlds.contains(w) && mask & (1 << w.index) != 0;
     for (final w in worlds) {
       if (!allowed(w)) scores[w.index] = double.negativeInfinity;
     }
@@ -259,6 +300,36 @@ class Continuum {
       .55 * (_thrust - _coast).abs(),
     );
     if (_manual && !impact && novelty < .46) return;
+    if (expression) {
+      // A release is already a major transformation within a material.
+      // Avoid a blind detour via Prism on the way to a different winner.
+      final lead = scores[winner.index] - scores[world.index];
+      final forming = 1 - weights[world.index];
+      final returnCost = winner == _previous ? .105 : 0.0;
+      final margin =
+          .27 -
+          .105 * c.reactivity -
+          .094 * novelty +
+          (returnCost + .53 * forming) * (1 - .65 * novelty);
+      if (winner == world || lead < margin) {
+        _evidence = max(0, _evidence - dt * 1.7);
+        return;
+      }
+      if (winner != _challenger) {
+        _challenger = winner;
+        _evidence = 0;
+      }
+      // Evidence can grow even without a beat (a new solo); an actual
+      // discontinuity can break commitment immediately. No scene age.
+      _evidence +=
+          dt * (.14 + lead - margin + .80 * novelty) * (.54 + c.reactivity);
+      if (impact) _evidence += _sat(1.4 * lead + .45 * novelty);
+      if (_evidence >= 1 + forming * .64 + returnCost) {
+        _manual = false;
+        _aim(winner);
+      }
+      return;
+    }
     if (impact) {
       // The detector discharges anticipation on impact. The filtered
       // envelope still remembers the build at this point.
@@ -364,6 +435,7 @@ class Continuum {
       World.monolith => Drop.implosion,
       World.cathedral => Drop.light,
       World.rupture => Drop.dimension,
+      World.nacre => Drop.light,
     };
     drop = _random.nextDouble() < .52
         ? preferred
@@ -374,7 +446,8 @@ class Continuum {
   void step(double dt, AudioFrame a, Config c) {
     final r = c.reactivity;
     stage.step(dt, a);
-    if (c.pipeline == Pipeline.matter) matter.step(dt, a, music, stage, r);
+    final expression = c.pipeline == Pipeline.expression;
+    if (c.pipeline != Pipeline.momentum) matter.step(dt, a, music, stage, r);
     final k = 1.32 - .69 * r;
     double low(double v, double target, double tau) =>
         _cold ? target : _approach(v, target, dt, tau * k);
@@ -403,6 +476,25 @@ class Continuum {
     );
     _thrust = _approach(_thrust, push, dt, push > _thrust ? .38 : 1.05);
     _coast = _approach(_coast, _thrust, dt, 3.6);
+    if (expression) {
+      // Relative push over the preceding phrase gives the first seconds
+      // extra momentum even under a heavily limited, constant RMS master.
+      final pushNow = _sat(
+        .84 * _thrust + .16 * _air + .47 * (_thrust - _coast).clamp(0.0, 1.0),
+      );
+      _motion = _approach(_motion, pushNow, dt, pushNow > _motion ? .29 : 1.94);
+      _lead = _approach(_lead, melody.confidence, dt, .38);
+      // The tracker updates at FFT hops. A note handoff isn't a teleport:
+      // integrate the shape on the frame clock, with a strict slew limit.
+      double follow(double x, double y, double tau, double limit) =>
+          x + (_approach(x, y, dt, tau) - x).clamp(-limit * dt, limit * dt);
+      _note = follow(_note, melody.pitch, .13, .74);
+      _direction = follow(_direction, melody.slope, .17, 2.1);
+      _pan = follow(_pan, melody.pan, .21, 1.6);
+      _shimmer = follow(_shimmer, melody.vibrato, .085, 4.3);
+      _foldHit = follow(_foldHit, melody.articulation, .072, 5.4);
+      _preview = music.attack * c.dropFx;
+    }
     _eventAge += dt;
     final impact = music.drops > _seen;
     _seen = music.drops;
@@ -412,6 +504,7 @@ class Continuum {
     _strain = low(_strain, music.anticipation * .62 + music.tension * .38, .21);
     _release = _approach(_release, music.release * c.dropFx, dt, .055);
     _accent = _approach(_accent, music.accent * c.dropFx, dt, .075);
+    if (expression) _accent = max(_accent, .47 * _preview);
     _spray = _approach(_spray, a.flux + a.beat * .42, dt, .14);
     // Keep the listener's chosen form in Locked. In Adaptive the beat can
     // stretch the *current* chamber along its flight path without requiring
@@ -419,8 +512,7 @@ class Continuum {
     final flying =
         c.morph &&
         (c.pipeline == Pipeline.momentum ||
-            c.enabledMask & 511 == 0 ||
-            c.enabledMask & 1 != 0) &&
+            c.pipeline.adaptiveMask(c.enabledMask) & 1 != 0) &&
         c.mode == Mode.adaptive &&
         !_manual &&
         (world == World.fractal || world == World.prism);
@@ -523,12 +615,15 @@ class Continuum {
     // selected material. Only a musical release buys the final acceleration.
     final pushRate = (.14 + 2.13 * _thrust + .27 * _accent) * brake;
     final extra = c.flightFx * (pushRate + 2.7 * _bloom + .65 * surge);
-    final rate = min(3.6, max(min(2.38, drive * lane), extra));
+    final momentum = expression ? .49 + 1.03 * _motion + .27 * _preview : 1.0;
+    final rate = min(3.6, momentum * max(min(2.38, drive * lane), extra));
     _flightRate = _approach(
       _flightRate,
       rate,
       dt,
-      rate < _flightRate ? .58 : .34 / (1 + 3.9 * _release),
+      rate < _flightRate
+          ? (expression ? 1.12 : .58)
+          : .34 / (1 + 3.9 * _release),
     );
     // Passage through the lip is one-way; avoid replaying it backwards
     // as the impulse decays. The enlarged shell exits beyond the viewport.
@@ -536,7 +631,7 @@ class Continuum {
       _pass = (1 - _opening) * c.flightFx * c.dropFx * _sat(c.speed * 4);
     _zoomRate = _approach(
       _zoomRate,
-      min(3.2, drive + weights[World.prism.index] * _release),
+      min(3.2, momentum * drive + weights[World.prism.index] * _release),
       dt,
       .22,
     );
@@ -545,7 +640,10 @@ class Continuum {
     _roll = _approach(_roll, c.roll * .16 * sin(.39 * _drift), dt, .52);
     silk +=
         dt * (.14 + .24 * _mid + .15 * _mean + .09 * _stereo + .16 * _release);
-    time += dt * (.13 + .34 * _mean + .18 * music.detail + .14 * surge);
+    time +=
+        dt *
+        (.13 + .34 * _mean + .18 * music.detail + .14 * surge) *
+        (expression ? .68 + .62 * _motion : 1.0);
     _drift += dt * (.052 + .49 * music.change + .34 * _pulse + .18 * _stereo);
     _fold +=
         dt *
@@ -622,14 +720,27 @@ class Continuum {
       c.trails,
       ...stage.motion,
       c.flightFx,
-      ...weights.skip(6),
-      if (c.pipeline == Pipeline.matter)
+      ...weights.skip(6).take(3),
+      if (c.pipeline != Pipeline.momentum)
         ...matter.packetFor(
           c.mode == Mode.adaptive &&
-              c.enabledMask != 0 &&
-              c.enabledMask & (1 << World.rupture.index) == 0,
+              c.pipeline.adaptiveMask(c.enabledMask) &
+                      (1 << World.rupture.index) ==
+                  0,
         )
       else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0],
+      if (c.pipeline == Pipeline.expression) ...[
+        1,
+        weights[World.nacre.index],
+        _note,
+        _direction,
+        _pan,
+        _lead,
+        _shimmer,
+        _foldHit,
+        _motion,
+        _preview,
+      ] else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     ];
   }
 }

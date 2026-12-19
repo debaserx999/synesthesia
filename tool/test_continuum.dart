@@ -79,7 +79,7 @@ void morph() {
   for (final next in [...World.values, World.fractal, World.prism]) {
     final old = s.world;
     final before = s.travel;
-    final c = options(pinned: next);
+    final c = options(pinned: next, pipeline: Pipeline.expression);
     tick(s, vocal, c);
     check(s.world == next && s.travel > before, 'lock or clock reset');
     check(s.weights[old.index] > .96 && s.weights[next.index] > 0, 'cut');
@@ -191,7 +191,8 @@ void shaderContract() {
             'uThrust uSpace uPass uAccent uTrails uBow uEcho uPluck uRing uWake '
             'uMidPitch0 uMidPan0 uTailPan0 uMidPitch1 uMidPan1 uTailPan1 '
             'uMidPitch2 uMidPan2 uTailPan2 uParallax uMonolith uCathedral uRupture '
-            'uSlam uRatchet uChord uVault uShatter uShear uBreakPan uChaos',
+            'uSlam uRatchet uChord uVault uShatter uShear uBreakPan uChaos '
+            'uExpression uNacre uLeadPitch uLeadSlope uLeadPan uLead uVibrato uArticulation uMotion uPreview',
     'shader ABI',
   );
   check(!text.contains('sampler2D'), 'unexpected input texture');
@@ -199,7 +200,7 @@ void shaderContract() {
   final mono = options(palette: Palette.monochrome);
   tick(s, vocal, mono);
   final x = s.uniforms(vocal, mono);
-  check(x.length == 122 && x.every((v) => v.isFinite), 'uniform packet');
+  check(x.length == 132 && x.every((v) => v.isFinite), 'uniform packet');
   check(x[27] == 0 && x[28] == x[29] && x[29] == x[30], 'monochrome');
   final fixed = options(dynamic: false, palette: Palette.crimson);
   tick(s, drop, fixed);

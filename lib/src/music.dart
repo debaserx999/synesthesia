@@ -12,6 +12,9 @@ class Music {
   double _age = 0, _quiet = 0, _warmth = 0, _bassPeak = 0;
   double _tension = 0, _anticipation = 0, _release = 0, _change = 0;
   double _accent = 0;
+  // A small, provisional response, distinct from the confirmed drop counter.
+  double _attack = 0;
+  double get attack => _attack;
   _Return? _pending;
   double _sinceDrop = 0, _sinceLift = 0, _sinceKick = 0, _sinceBass = 0;
   double _run = 0, _locked = 0;
@@ -67,7 +70,7 @@ class Music {
     _phrase = _Profile(5.5);
     _age = _quiet = _warmth = _bassPeak = 0;
     _tension = _anticipation = _release = _change = 0;
-    _accent = 0;
+    _accent = _attack = 0;
     _pending = null;
     _sinceDrop = _sinceLift = _sinceKick = _sinceBass = 0;
     _run = _locked = 0;
@@ -88,6 +91,7 @@ class Music {
     _age += dt;
     _release *= math.exp(-dt / .38);
     _accent *= math.exp(-dt / .4);
+    _attack *= math.exp(-dt / .23);
     if (_release < .001) _release = 0;
     if (_accent < .001) _accent = 0;
     _sinceDrop += dt;
@@ -200,6 +204,8 @@ class Music {
         r.bass < .53 &&
         (_anticipation > .36 || r.pressure < .42 || r.energy < .48)) {
       _pending = _Return(r, p, _anticipation);
+      // No global event or colour change on a single unconfirmed bass hit.
+      _attack = _unit((a.foundation - r.bass) * (.74 + .45 * _anticipation));
     }
     final hit = _pending;
     if (hit == null) return;
