@@ -102,6 +102,14 @@ const _neon = SliderOption(
   step: 1,
   unit: '%',
 );
+const _flicker = SliderOption(
+  'aura_synesthesia.flicker',
+  initial: 0,
+  min: 0,
+  max: 100,
+  step: 1,
+  unit: '%',
+);
 const _trails = SliderOption(
   'aura_synesthesia.trails',
   initial: 100,
@@ -168,6 +176,7 @@ final class SynesthesiaWallpaper implements ShellSurface {
           facets: _facets.watch(ref) / 100,
           texture: _texture.watch(ref) / 100,
           neon: _neon.watch(ref) / 100,
+          flicker: _flicker.watch(ref) / 100,
           trails: _trails.watch(ref) / 100,
           palette: _named(Palette.values, _palette.watch(ref)),
           morph: _morph.watch(ref),
@@ -352,8 +361,15 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         _neon,
         label: ru ? 'Velocity · Неон' : 'Velocity · Neon',
         description: ru
-            ? 'Яркость полос тоннеля. Между волнами они гаснут. При нуле полос нет.'
-            : 'Tunnel strip brightness. Strips go dark between waves. Zero turns them off.',
+            ? 'Яркость полос тоннеля. При нуле полос нет.'
+            : 'Tunnel strip brightness. Zero turns them off.',
+      ),
+      SettingsRow(
+        _flicker,
+        label: ru ? 'Мерцание' : 'Flicker',
+        description: ru
+            ? 'Velocity и Filament: 0% — ровный свет, 100% — до двух волн в секунду с полным затуханием подсветки. Не отключает другие вспышки.'
+            : 'Velocity and Filament: steady at 0%, up to two waves per second with full fading at 100%. Other flashes remain.',
       ),
       SettingsRow(
         _details,
@@ -848,6 +864,11 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       preview: (v) => engine.previewNeon = v,
                     ),
                     _Level(
+                      option: _flicker,
+                      label: ru ? 'Мерцание' : 'Flicker',
+                      preview: (v) => engine.previewFlicker = v,
+                    ),
+                    _Level(
                       option: _details,
                       label: ru ? 'Фон' : 'Background',
                       preview: (v) => engine.previewDetails = v,
@@ -886,8 +907,8 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Text(
                         ru
-                            ? 'Грани — глубина Fractal. Детали — мелкий узор и осколки. Неон — яркость полос Velocity (0% — выкл.). Полёт — параллакс и рывки.'
-                            : 'Facets sets Fractal depth. Detail controls patterns and shards. Neon sets Velocity strip brightness (0% = off). Flight controls parallax and surges.',
+                            ? 'Неон — яркость полос Velocity. Мерцание — частота и контраст волн в Velocity и Filament. 0% — ровный свет. Другие эффекты могут вспыхивать.'
+                            : 'Neon sets Velocity strip brightness. Flicker controls wave rate and contrast in Velocity and Filament. 0% is steady. Other effects can still flash.',
                         style: theme.text.base.copyWith(
                           fontSize: 11,
                           color: theme.colors.textSecondary,

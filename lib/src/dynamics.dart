@@ -6,6 +6,24 @@ double _unit(double x) => x.clamp(0.0, 1.0);
 double _ease(double x, double y, double dt, double tau) =>
     y + (x - y) * exp(-dt / tau);
 
+// No free-running strobe. Only a fresh attack can start a front. Discard
+// intervening attacks rather than replaying them after the cooldown.
+class _LightFront {
+  double age = 1, strength = 0;
+  double _elapsed = double.infinity;
+
+  void step(double dt, double rate, double attack) {
+    _elapsed += dt;
+    age = min(1.0, age + dt);
+    if (rate <= 0) {
+      strength = 0;
+    } else if (attack > .07 && _elapsed >= .5 / min(1.0, rate)) {
+      age = _elapsed = 0;
+      strength = attack;
+    }
+  }
+}
+
 /// The bass floor, transient spacing and pressure are independent. A held
 /// distorted note can weigh as much as a kick train without a reliable BPM.
 class Dynamics {
@@ -15,11 +33,17 @@ class Dynamics {
   double _hit = 0, _cooldown = 0, _pending = 0, _lastFlux = 0;
   double _weight = 0, _held = 0, _void = 0, _stale = 0;
   double impact = 0, mass = 0, vacuum = 0, rush = 0, fracture = 0;
-  // Four fronts cover the full trip to the eye even at 76 ms spacing.
-  // A softer hit must not cut off a louder wave already in flight.
-  final strikeAges = List<double>.filled(4, 1);
-  final strikes = List<double>.filled(4, 0);
-  int _nextStrike = 0;
+  final _lane = _LightFront(), _silk = _LightFront();
+  double _noteHit = 0;
+
+  void noteOn(double level) => _noteHit = max(_noteHit, level);
+
+  List<double> light(double response) => [
+    _lane.age,
+    _lane.strength * response,
+    _silk.age,
+    _silk.strength * response,
+  ];
   double age = 10, _power = 0;
   int drops = 0;
 
@@ -113,7 +137,7 @@ class Dynamics {
     _void = _unit((_held - _weight - .19) * 2.9) * (1 - target);
   }
 
-  void step(double dt) {
+  void step(double dt, {double flicker = 0}) {
     _stale += dt;
     if (_pending > 0) {
       age = 0;
@@ -122,14 +146,9 @@ class Dynamics {
     }
     age += dt;
     final live = _stale < .14;
-    for (int i = 0; i < strikes.length; i++) {
-      strikeAges[i] = min(1.0, strikeAges[i] + dt);
-    }
-    if (_hit > 0) {
-      strikeAges[_nextStrike] = 0;
-      strikes[_nextStrike] = _hit;
-      _nextStrike = (_nextStrike + 1) % strikes.length;
-    }
+    _lane.step(dt, flicker, _hit);
+    _silk.step(dt, flicker, max(_noteHit, _hit * .65));
+    _noteHit = 0;
     impact = max(_hit, impact * exp(-dt / .105));
     _hit = 0;
     mass = _ease(mass, live ? _weight : 0, dt, live ? .052 : .22);

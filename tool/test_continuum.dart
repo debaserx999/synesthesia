@@ -23,6 +23,7 @@ Config options({
   double facets = .45,
   double texture = .65,
   double neon = .8,
+  double flicker = 0,
   double roll = 0,
   Palette palette = Palette.automatic,
 }) => (
@@ -42,6 +43,7 @@ Config options({
   facets: facets,
   texture: texture,
   neon: neon,
+  flicker: flicker,
   trails: trails,
   palette: palette,
   morph: morph,
@@ -201,8 +203,8 @@ void shaderContract() {
             'uSlam uRatchet uChord uVault uShatter uShear uBreakPan uChaos '
             'uExpression uNacre uLeadPitch uLeadSlope uLeadPan uLead uVibrato uArticulation uMotion uPreview uPhraseTime '
             'uDynamics uImpact uMass uNova uFront uVacuum '
-            'uFacets uTexture uNeon uStrikeAge0 uStrikeAge1 uStrikeAge2 uStrikeAge3 '
-            'uStrike0 uStrike1 uStrike2 uStrike3 uFaultAccent',
+            'uFacets uTexture uNeon uFlicker uLaneAge uLaneHit uSilkAge uSilkHit '
+            'uKey uKeyEcho uKeyAttack uFaultAccent',
     'shader ABI',
   );
   check(!text.contains('sampler2D'), 'unexpected input texture');

@@ -143,14 +143,14 @@ uniform float uVacuum;
 uniform float uFacets;
 uniform float uTexture;
 uniform float uNeon;
-uniform float uStrikeAge0;
-uniform float uStrikeAge1;
-uniform float uStrikeAge2;
-uniform float uStrikeAge3;
-uniform float uStrike0;
-uniform float uStrike1;
-uniform float uStrike2;
-uniform float uStrike3;
+uniform float uFlicker;
+uniform float uLaneAge;
+uniform float uLaneHit;
+uniform float uSilkAge;
+uniform float uSilkHit;
+uniform float uKey;
+uniform float uKeyEcho;
+uniform float uKeyAttack;
 uniform float uFaultAccent;
 out vec4 fragColor;
 
@@ -159,6 +159,13 @@ const float tau = 6.28318531;
 float sat(float a) { return clamp(a,0.,1.); }
 float sq(float a) { return a*a; }
 float detail() { return mix(1.,uTexture,uDynamics); }
+// At most 0.22 s travel + 0.26 s envelope before the next allowed attack.
+// Only modulate the local emitter; the scene never blinks as a unit.
+float emitter(float age,float hit,float distance) {
+    float front=age-.22*sat(distance);
+    float pulse=smoothstep(0.,.105,front)*(1.-smoothstep(.105,.26,front));
+    return mix(1.,pulse*(.85+3.6*hit)*smoothstep(0.,.09,hit),uFlicker);
+}
 float line(float d, float w) { return w*w/(w*w+d*d); }
 mat2 spin(float a) { float c=cos(a), s=sin(a); return mat2(c,s,-s,c); }
 float event(float id) { return max(0.,1.-abs(uEvent-id)); }
@@ -364,24 +371,19 @@ vec3 vault(vec2 uv,float film,float phase,float relief) {
         float rId=hash(vec2(mod(floor(s),14.),uSeed));
         float x=fract(s)-.5+(rId-.5)*.32;
         float pulse=.5+.5*cos(p.z*2.76+6.*rId-.66*uTravel);
+        // Don't reintroduce a rapid pulse through the moving wall texture
+        // when the strip is set to a steady light.
+        pulse=mix(pulse,.5,uDynamics*(1.-uFlicker));
         vec3 neon=mix(dye(9.*rId+.4*sin(p.z*.63)),accent(),smoothstep(.04,.14,uSpread)*smoothstep(.12,.67,sin(2.*a+.11*p.z)));
         vec3 mask=neon*(.035+.31*line(x,.115)+detail()*.12*line(abs(x)-.16,.009));
-        mask+=(neon+.38)*line(x,.016+.014*rId)*(1.1+pulse+uHigh);
-        mask+=neon*line(fract(p.z*.71)-.5,.009)*(.26+uFlux)*detail();
+        float modulation=mix(1.,uFlicker,uDynamics);
+        mask+=(neon+.38)*line(x,.016+.014*rId)*(1.1+pulse+mix(.45,uHigh,modulation));
+        mask+=neon*line(fract(p.z*.71)-.5,.009)*(.26+modulation*uFlux)*detail();
         // A local light packet crosses existing lanes from far to near.
         // The attack lights the distant end immediately; neighbouring strips
         // pick it up at different strengths rather than strobing the frame.
-        float arrival=.21*sat(1.-(p.z-z)/8.)+.024*rId;
-        vec4 ages=vec4(uStrikeAge0,uStrikeAge1,uStrikeAge2,uStrikeAge3);
-        vec4 hits=vec4(uStrike0,uStrike1,uStrike2,uStrike3);
-        vec4 distanceToPeak=abs(ages-arrival);
-        vec4 waves=hits*(1.-smoothstep(vec4(0.),vec4(.074),distanceToPeak));
-        float wave=max(max(waves.x,waves.y),max(waves.z,waves.w));
-        // No always-on filaments: the local front powers the core, halo
-        // and crossbars together. The wall and reflections stay visible.
-        float lit=smoothstep(.014+.042*(1.-rId),.18,wave);
-        float power=lit*(.62+(.52+.48*rId)*(.66*uImpact+4.6*wave));
-        if(uDynamics>.5) mask*=uNeon>0. ? uNeon*power : 0.;
+        float arrival=.88*sat(1.-(p.z-z)/8.)+.12*rId;
+        if(uDynamics>.5) mask*=uNeon*emitter(uLaneAge,uLaneHit,arrival);
         c=mix(c,.145*c+mask*(.37+2.21*sq(rId))*(.49+1.2*pulse),uVelocity);
         c=mix(c,fog,1.-exp(-(.12-.097*max(uVelocity,.86*uThrust))*t*t));
     }
@@ -488,6 +490,14 @@ vec4 fabric(vec2 uv,float film,float phase) {
     float arc=4.8*p.x+.47*sin(.83*t+2.*p.y);
     p.y+=(1.-ink)*(.046*(uRipple*cos(arc)+uWave*sin(arc))
         +.057*(uPluck*sin(arc)+uRing*cos(arc))+.036*uBow*sin(2.5*arc));
+    // Two points on the pitch contour drive opposite ends of the ribbon.
+    // The leading bend changes sign with the note, not with loudness.
+    float silk=uDynamics*(1.-ink);
+    float gesture=uKey-uKeyEcho;
+    float bendPhase=arc+.48*sin(t*.51)+.63*uKeyEcho;
+    p.y+=silk*(.112*uKey*cos(bendPhase)+.093*gesture*sin(bendPhase)
+        +.058*uKeyAttack*sin(1.85*bendPhase-1.8*uKey));
+    p.x+=silk*.047*gesture*cos(2.*bendPhase+3.*p.y);
     p=bend(p,-centre.yx+vec2(.19,-.17),0.,-ink*(3.3+.95*cos(.56*t)));
     p=bend(p,vec2(-.35,.27*cos(t*.58)),0.,ink*(3.8+.46*sin(.69*t)));
     float amount=ink*.146;
@@ -504,6 +514,7 @@ vec4 fabric(vec2 uv,float film,float phase) {
         float k=float(i);
         float x=p.x;
         float turn=3.5*x-.58*t+.32*phase+1.38*k;
+        turn+=silk*(.53*uKeyEcho+.38*uKeyAttack*sin(arc+k));
         float sweep=sin(2.7*x+.48*t+phase*.43-k);
         float cant=sin(turn+.76*sweep);
         float twist=sin(5.6*x-t+.4*k+phase);
@@ -527,6 +538,11 @@ vec4 fabric(vec2 uv,float film,float phase) {
         float pulse=.5+.5*sin(6.4*x+2.5*proj-1.7*t+phase-2.8*k);
         float colour=3.*x+2.1*proj+t-k*1.9+phase;
         vec3 tint=dye(colour);
+        float opal=silk*uDynamic*smoothstep(.001,.04,uSpread);
+        float sheen=4.1*x+3.5*proj+.47*k-.81*t+1.5*uKeyEcho+.72*veins;
+        vec3 enamel=mix(base(),edge(),.5+.5*sin(sheen));
+        enamel=mix(enamel,accent(),smoothstep(-.18,.97,cos(sheen*.83+1.3*k+.51*t)));
+        tint=mix(tint,enamel,.81*opal);
         float e=abs(gap);
         float outline=.32*exp2(-e*69.)+.47*exp2(-e*275.)+1.66*exp2(-e*uSize.y*.98);
         float glaze=.094*exp2(-e*18.)+.013*exp2(-abs(y)*33.)/(.021+radius);
@@ -537,6 +553,12 @@ vec4 fabric(vec2 uv,float film,float phase) {
         float light=(.26+1.23*pulse*pulse+.53*focus)*(1.-.18*k);
         vec3 rim=mix(tint,edge()+.13,.54);
         vec3 thread=light*(tint*(core+glaze)+rim*(outline*(.21+.86*pulse*pulse)+.62*focus*core));
+        // A luminous seam inside the fabric. Let the seam go dark between
+        // notes at maximum depth without blacking out the underlying silk.
+        float lamp=emitter(uSilkAge,uSilkHit,.5+.37*x+.095*proj+.048*(k-1.5));
+        float seam=sq(.5+.5*cos(sheen+1.6*twist));
+        thread+=silk*lamp*mix(tint,enamel,opal)*(.18+.82*seam)*
+            (.64*core+.24*glaze+.12*outline)*(1.-.14*k);
         // Pigment occludes the layer below; filaments transmit it.
         c=c*(1.-ink*.96*(1.-smoothstep(-.02,.01,gap)))+thread;
     }
@@ -691,6 +713,11 @@ vec3 nacre(vec2 p, float radius, out float relief) {
     // seam differ by a whole turn; each closed mode uses integer harmonics.
     float resonance=smoothstep(.27,.77,.38*uChroma+.36*uPrism+.34*uFractal+.44*uHigh+.23*uSide);
     float knot=smoothstep(.34,.94,.36*uFilament+.29*uWidth+.27*uMid+.05*uSlide+.22*sin(.5*uBreath));
+    // Momentum's standing petals and woven loops, now independent of the
+    // hidden world. Keep the seam closed instead of spinning a spiral lip.
+    float pearlMode=uDynamics*uNacre;
+    resonance=mix(resonance,1.,pearlMode);
+    knot=mix(knot,.66+.23*sin(.54*uBreath)+.10*uLeadSlope,pearlMode);
     float closed=max(resonance,knot);
     v+=vec2(.075,-.026)*(1.-closed);
     float a=atan(v.y,v.x+.000001)+pi;
@@ -725,6 +752,7 @@ vec3 nacre(vec2 p, float radius, out float relief) {
         float wave=cos(4.*a+.65*layer)*uRipple+sin(4.*a+.65*layer)*uWave;
         float ring=mix(bell,loop,knot)+.073*wave+.10*voice
             +.136*(uBow*sin(3.*a+layer)+uEcho*cos(2.*a-1.3*layer));
+        ring-=pearlMode*.066*layer;
         // Displace each section independently; the bounding axes stay fixed.
         float lobe=sin(phase+.82*uMid+lift)+.52*cos(2.*s-uBreath);
         float petal=.5+.5*cos(phase);
@@ -1299,8 +1327,10 @@ void main() {
     if(uExpression>.5) {
         passage=0.;
         radius=.87+.18*(uLeadPitch-.5)+.63*open;
-        radius+=uDynamics*(.12*uBow+.10*uArticulation+.075*sin(1.05*uPhraseTime));
-        if (uNacre>.045 && r<2.25*radius) shell=cantilena(uv,radius,relief);
+        if (uNacre>.045 && r<2.25*radius) {
+            if(uDynamics>.5) shell=nacre(uv,radius,relief);
+            else shell=cantilena(uv,radius,relief);
+        }
     } else if ((open<1. || passage>0.) && r<2.2*radius) shell=nacre(uv,radius,relief);
     float membrane=max(1.-smoothstep(.34,.91,open),passage)*(1.-smoothstep(.12,.93,uSpace)*(1.-uExpression));
     membrane*=mix(1.,smoothstep(.12+uPass*.95,.22+uPass*1.3,r),passage);

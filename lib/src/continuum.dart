@@ -87,6 +87,7 @@ typedef Config = ({
   double facets,
   double texture,
   double neon,
+  double flicker,
   double flightFx,
   double trails,
   Palette palette,
@@ -110,6 +111,7 @@ const Config defaults = (
   facets: .45,
   texture: .65,
   neon: .8,
+  flicker: 0.0,
   flightFx: 1.0,
   trails: 1.0,
   palette: Palette.automatic,
@@ -139,6 +141,7 @@ class Continuum {
   double _note = .5, _direction = 0, _pan = 0, _shimmer = 0, _foldHit = 0;
   bool _singing = false;
   double _vocal = 0, _phraseTime = 0;
+  double _key = 0, _keyEcho = 0, _keyAttack = 0;
   World? _previous;
   var stage = Stage();
   World world = World.filament;
@@ -169,7 +172,7 @@ class Continuum {
   // Store only the direction of previous musical motion. Integrating the
   // contrast between the fast/slow signals prevents a repeating camera path.
   double _drift = 0, _fold = 0, _breath = 0;
-  int _seen = 0;
+  int _seen = 0, _confirmed = 0;
   Drop drop = Drop.implosion;
   double get release => _release;
   double get eventAge => _eventAge;
@@ -181,6 +184,7 @@ class Continuum {
     music.step(dt, raw);
     dynamics.ingest(dt, raw, confirmed: music.drops != before);
     melody.step(dt, raw);
+    if (melody.onset > 0) dynamics.noteOn(melody.onset);
     stage.receive(raw);
     matter.ingest(dt, raw);
   }
@@ -193,12 +197,13 @@ class Continuum {
     _note = .5;
     _singing = false;
     _vocal = _phraseTime = 0;
+    _key = _keyEcho = _keyAttack = 0;
     _direction = _pan = _shimmer = _foldHit = 0;
     _challenger = _previous = null;
     _hasPhrase = false;
     stage = Stage();
     matter = Matter();
-    _seen = 0;
+    _seen = _confirmed = 0;
     _eventAge = 100;
     _release = _strain = 0;
     _ripple = _wave = 0;
@@ -276,6 +281,14 @@ class Continuum {
     final breaks = runs * dynamics.fracture;
     final press = matter.hammering * stage.pressure;
     scores[World.chroma.index] -= .38 * heavy + .18 * breaks;
+    // A sequence of pitched attacks over a light bass floor can retain the
+    // fabric even if the upper harmonics are as bright as folded glass.
+    scores[World.filament.index] +=
+        .56 *
+        _sat(2.4 * _lead) *
+        _sat(3.8 * _keyAttack) *
+        _sat(1.25 - 1.7 * heavy) *
+        _sat(2.3 - 5 * music.drive);
     scores[World.monolith.index] +=
         heavy * press * (1.17 - .84 * runs - .28 * _thrust) -
         .85 * (1 - press) -
@@ -290,7 +303,7 @@ class Continuum {
     _hasPhrase = true;
   }
 
-  void _decide(double dt, Config c, bool impact) {
+  void _decide(double dt, Config c, bool impact, bool confirmed) {
     final worlds = c.pipeline.worlds;
     if (_mode != c.mode) {
       if (_mode != null) _manual = false;
@@ -353,6 +366,18 @@ class Continuum {
       _aim(best);
       return;
     }
+    // A fast breakout can precede the sustained bass return by several
+    // frames. Only the latter can redirect a bright build into Prism.
+    // Don't replay the Supernova, reset the flight clock or force a cut.
+    if (physical &&
+        confirmed &&
+        allowed(World.prism) &&
+        c.dropFx > 0 &&
+        (music.detail > .52 || (_strain > .55 && _high > .5))) {
+      _manual = false;
+      _aim(World.prism);
+      return;
+    }
     // No age, deadline, forced exclusion or periodic shuffle in Adaptive.
     // Capture the difference from the last phrase, not just frame-to-frame RMS.
     final novelty = max(
@@ -367,8 +392,7 @@ class Continuum {
       final lead = scores[winner.index] - scores[world.index];
       final forming = 1 - weights[world.index];
       if (physical) {
-        // A Supernova already expresses the attack. Don't spend a second
-        // transition on the build-up that still dominates the analyser.
+        // An unconfirmed breakout alone doesn't warrant changing worlds.
         final returning = winner == _previous;
         final margin =
             .16 - .05 * c.reactivity + .26 * forming + (returning ? .09 : 0);
@@ -380,8 +404,14 @@ class Continuum {
           _challenger = winner;
           _evidence = 0;
         }
+        // Let a bright release unfold before the returning rhythm wins
+        // again. The resistance disappears with the highs, not on a timer.
+        final sustain = world == World.prism
+            ? _sat((music.detail - .41) * 5) * _sat(1.6 * _high)
+            : 0.0;
         _evidence +=
             dt *
+            (1 - .52 * sustain) *
             (.24 + .33 * novelty + min(.60, lead - margin)) *
             (.78 + .22 * c.reactivity);
         if (_evidence >= 1 + .95 * forming + (returning ? .25 : 0)) {
@@ -539,7 +569,7 @@ class Continuum {
     stage.step(dt, a);
     final expression = c.pipeline.expressive;
     final physical = c.pipeline == Pipeline.dynamics;
-    if (physical) dynamics.step(dt);
+    if (physical) dynamics.step(dt, flicker: c.flicker);
     final mass = physical ? dynamics.mass * r : 0.0;
     final punch = physical ? dynamics.impact * r : 0.0;
     final rush = physical ? dynamics.rush * r : 0.0;
@@ -640,13 +670,27 @@ class Continuum {
       _pan = follow(_pan, response * melody.pan, .31, .85);
       _shimmer = follow(_shimmer, response * melody.vibrato, .11, 3.3);
       _foldHit = follow(_foldHit, response * melody.articulation, .14, 3.6);
+      if (physical) {
+        // Piano steps need a faster handoff than the vocal pose. The second
+        // control point lags behind so a jump bends, not translates, the silk.
+        final voiced = _sat(melody.confidence * 2.1);
+        final pitch = (2.5 * (melody.pitch - .5) + .32 * melody.slope).clamp(
+          -1.0,
+          1.0,
+        );
+        _key = follow(_key, voiced * pitch, .067, 5.8);
+        _keyEcho = _approach(_keyEcho, _key, dt, .21);
+        _keyAttack = follow(_keyAttack, melody.articulation * voiced, .048, 8);
+      }
       _preview = physical ? 0 : music.attack * c.dropFx;
     }
     _eventAge += dt;
     final count = physical ? dynamics.drops : music.drops;
     final impact = count > _seen;
     _seen = count;
-    if (a.level > Director.threshold) _decide(dt, c, impact);
+    final confirmed = music.drops > _confirmed;
+    _confirmed = music.drops;
+    if (a.level > Director.threshold) _decide(dt, c, impact, confirmed);
     if (impact) _strike(c.pipeline);
     if (a.level > Director.threshold || _cold) _followColour(dt, c, impact);
     _strain = low(_strain, music.anticipation * .62 + music.tension * .38, .21);
@@ -671,7 +715,12 @@ class Continuum {
               _sat((music.drive - .39) * 2.55 + .3 * _pulse + .62 * _release) *
               (1 - .8 * _strain)
         : 0.0;
-    final tau = k * (1.22 - .32 * music.change) / (1 + .75 * _release);
+    final prismSurge =
+        physical && world == World.prism && c.mode == Mode.adaptive && !_manual
+        ? c.dropFx * music.release
+        : 0.0;
+    final tau =
+        k * (1.22 - .32 * music.change) / (1 + .75 * _release + 6 * prismSurge);
     for (final w in World.values) {
       final target = w == world
           ? 1 - glide
@@ -926,8 +975,11 @@ class Continuum {
         c.facets,
         c.texture,
         c.neon,
-        ...dynamics.strikeAges,
-        for (final hit in dynamics.strikes) hit * c.reactivity,
+        c.flicker,
+        ...dynamics.light(c.reactivity),
+        _key * c.reactivity,
+        _keyEcho * c.reactivity,
+        _keyAttack * c.reactivity,
         matter.faultAccent,
       ] else ...const <double>[
         0,

@@ -48,6 +48,8 @@ class Melody {
   double get confidence => _confidence;
   double get vibrato => _vibrato;
   double get articulation => _articulation;
+  // One analysis hop only, unlike the decaying articulation envelope.
+  double onset = 0;
 
   /// Vocal likeness (0–1), not a singer/source identifier. A synth with
   /// vowel-like changes of harmonic balance can give the same evidence.
@@ -56,6 +58,7 @@ class Melody {
 
   void reset() {
     _lead = _candidate = null;
+    onset = 0;
     _harmonic = false;
     _pending = _gap = _motion = 0;
     _pitch = .5;
@@ -119,6 +122,7 @@ class Melody {
   }
 
   void step(double dt, AudioFrame a) {
+    onset = 0;
     if (dt <= 0 || !dt.isFinite) return;
     _articulation *= math.exp(-dt / .16);
     _motion *= math.exp(-dt / .52);
@@ -146,7 +150,7 @@ class Melody {
     _pitch += (v.pitch - _pitch) * _gain(dt, .072);
     _pan += (v.pan - _pan) * _gain(dt, .11);
     if (changed) {
-      _articulation = _unit(v.level);
+      onset = _articulation = _unit(v.level);
       // A step in a phrase has direction too. A jump between unrelated
       // registers or sides is a handoff, not an enormous glissando.
       if (last != null && delta.abs() <= 8 && (v.pan - last.pan).abs() < .6) {

@@ -42,6 +42,7 @@ Future<void> main() async {
     facets: defaults.facets,
     texture: defaults.texture,
     neon: defaults.neon,
+    flicker: defaults.flicker,
     flightFx: 1.0,
     trails: 1.0,
     palette: Palette.automatic,

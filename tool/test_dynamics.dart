@@ -2,8 +2,9 @@ import '../lib/src/audio.dart';
 import '../lib/src/continuum.dart';
 import '../lib/src/director.dart';
 import '../lib/src/dynamics.dart';
+import '../lib/src/spatial.dart';
 import 'test_continuum.dart' show options, tick, dt;
-import 'test_music.dart' show check, drop, vocal, silence;
+import 'test_music.dart' show check, drop, vocal, silence, riser;
 
 const bed = AudioFrame(
   level: .13,
@@ -112,29 +113,27 @@ void detailAndLight() {
     facets: .17,
     texture: .46,
     neon: .83,
+    flicker: .5,
     reactivity: 1,
   );
   for (int i = 0; i < 60; i++) tick(s, bed, c);
   for (int i = 0; i <= 15; i++) tick(s, i % 5 == 0 ? slam : bed, c);
   final x = s.uniforms(bed, c);
   check(x[139] == .17 && x[140] == .46 && x[141] == .83, 'material sliders');
-  final ages = x.sublist(142, 146)..sort();
-  for (int i = 0; i < 4; i++) {
-    check(
-      (ages[i] - 5 * i * dt).abs() < 1e-6 && x[146 + i] > .8,
-      'cut off wave',
-    );
-  }
+  check(
+    x[142] == .5 && (x[143] - 15 * dt).abs() < 1e-6 && x[144] > .8,
+    'intervening hit cut off a wave',
+  );
   final muted = options(pipeline: Pipeline.dynamics, reactivity: 0);
   check(
-    s.uniforms(bed, muted).getRange(146, 150).every((h) => h == 0),
+    s.uniforms(bed, muted)[144] == 0 && s.uniforms(bed, muted)[146] == 0,
     'muted wave',
   );
   final dark = options(pipeline: Pipeline.dynamics, neon: 0);
   check(s.uniforms(bed, dark)[141] == 0, 'neon off');
   s.resetAudio();
   check(
-    s.uniforms(bed, c).getRange(146, 150).every((h) => h == 0),
+    s.uniforms(bed, c)[144] == 0 && s.uniforms(bed, c)[146] == 0,
     'stale wave',
   );
   final shell = options(
@@ -149,6 +148,92 @@ void detailAndLight() {
     pose[123] > .99 && pose[127] == 0 && pose[132] > 3,
     'locked shell stalled',
   );
+}
+
+void lighting(int fps) {
+  check(defaults.flicker == 0, 'flashing on upgrade');
+  for (final rate in [0.0, .25, .5, 1.0]) {
+    final d = Dynamics();
+    int flashes = 0, notes = 0;
+    for (int i = 0; i < 10 * fps; i++) {
+      d.ingest(1 / fps, i % (fps ~/ 10) == 0 ? slam : bed, confirmed: false);
+      if (i % (fps ~/ 10) == 0) d.noteOn(.8);
+      d.step(1 / fps, flicker: rate);
+      final x = d.light(1);
+      if (x[0] == 0) flashes++;
+      if (x[2] == 0) notes++;
+    }
+    check(
+      flashes == notes && flashes <= 20 * rate && flashes >= 16 * rate,
+      'rate $rate at $fps: $flashes, $notes',
+    );
+    d.step(1 / fps, flicker: 0);
+    check(d.light(1)[1] == 0 && d.light(1)[3] == 0, 'stale light');
+  }
+}
+
+void piano() {
+  final s = Continuum();
+  final c = options(
+    pipeline: Pipeline.dynamics,
+    pinned: World.filament,
+    flicker: 1,
+  );
+  List<double> note(double pitch, int id, int frames) {
+    final a = AudioFrame(
+      level: .13,
+      mids: .8,
+      energy: .6,
+      space: SpatialFrame(
+        voices: [Voice(id: id, pitch: pitch, level: .95)],
+      ),
+    );
+    for (int i = 0; i < frames; i++) tick(s, a, c);
+    return s.uniforms(a, c);
+  }
+
+  final low = note(.37, 1, 90), high = note(.70, 2, 15);
+  check(
+    low[147] < -.15 && high[147] > .14 && high[147] > high[148] + .1,
+    'pitch did not bend silk ahead of its echo',
+  );
+  check(
+    high[149] > .1 && high[145] < .25 && high[146] > .3 && high[144] == 0,
+    'missed note without a kick',
+  );
+  final hold = note(.70, 2, 65);
+  check(hold[145] == 1 && hold[149] < .01, 'held note retrigger');
+  s.resetAudio();
+  check(
+    s.uniforms(vocal, c).getRange(147, 150).every((x) => x == 0),
+    'stale key',
+  );
+}
+
+void prismReturn(int fps) {
+  for (final allow in [true, false]) {
+    final s = Continuum();
+    final c = options(
+      pipeline: Pipeline.dynamics,
+      mode: Mode.adaptive,
+      enabledMask: 1 | (allow ? 1 << World.prism.index : 0),
+    );
+    void play(AudioFrame a) {
+      s.ingest(1 / fps, a);
+      s.step(1 / fps, a, c);
+    }
+
+    for (int i = 0; i < 12 * fps; i++)
+      play(riser((i / fps / 8 - .5).clamp(0, 1)));
+    s.select(World.velocity);
+    for (int i = 0; i < fps; i++) play(drop);
+    check(s.music.drops == 1 && s.drops == 1, 'lost / double-counted drop');
+    check(
+      s.world == (allow ? World.prism : World.velocity),
+      'Prism selection / filter',
+    );
+    check(allow ? s.weights[5] > .72 : s.weights[5] == 0, 'Prism visibility');
+  }
 }
 
 void rhythm() {
@@ -233,8 +318,11 @@ void sceneStability(int fps, bool morph) {
 void main() {
   for (final fps in [30, 60]) returns(fps);
   for (final fps in [30, 60]) {
+    lighting(fps);
+    prismReturn(fps);
     for (final morph in [true, false]) sceneStability(fps, morph);
   }
+  piano();
   controls();
   detailAndLight();
   rhythm();
