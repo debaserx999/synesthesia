@@ -124,8 +124,70 @@ void rhythm() {
   );
 }
 
+void sceneStability(int fps, bool morph) {
+  check(defaults.pipeline == Pipeline.dynamics, 'wrong desktop engine');
+  final c = options(
+    pipeline: Pipeline.dynamics,
+    mode: Mode.adaptive,
+    reactivity: 1,
+    morph: morph,
+  );
+  final s = Continuum();
+  void play(AudioFrame a, [Config? config]) {
+    s.ingest(1 / fps, a);
+    s.step(1 / fps, a, config ?? c);
+  }
+
+  for (int i = 0; i < 6 * fps; i++) play(bed);
+  final start = s.world;
+  play(slam);
+  check(s.drops == 1 && s.release > 0 && s.world == start, 'drop cut');
+  for (int i = 0; i < fps * 2; i++) {
+    play(i % (fps ~/ 5) == 0 ? slam : bed);
+    check(s.world == start, 'brief fill redirected the morph');
+  }
+
+  // Same heavy bass, first with regular, clearly separated hammer blows,
+  // then as a sustained pad without the impacts that articulate Monolith.
+  AudioFrame bass(bool pulse, bool strike) => AudioFrame(
+    level: .22,
+    bass: .95,
+    subBass: .91,
+    subLevel: .18,
+    energy: .95,
+    mids: .5,
+    high: .45,
+    pressure: pulse ? 1 : 0,
+    period: pulse ? .5 : 0,
+    kick: strike ? 1 : 0,
+  );
+  for (int i = 0; i < fps * 9; i++) play(bass(true, i % (fps ~/ 2) == 0));
+  check(s.world == World.monolith, 'press lost its musical role: ${s.world}');
+  final pad = bass(false, false);
+  int changes = 0;
+  for (int i = 0; i < fps * 16; i++) {
+    final previous = s.world;
+    play(pad);
+    if (previous != s.world) changes++;
+    if (i > fps * 5) check(s.world != World.monolith, 'stuck on a pad');
+  }
+  check(changes == 1, 'unstable exit from Monolith: $changes');
+  final onlyPress = options(
+    pipeline: Pipeline.dynamics,
+    mode: Mode.adaptive,
+    enabledMask: 1 << World.monolith.index,
+  );
+  play(pad, onlyPress);
+  check(s.world == World.monolith, 'explicit filter ignored');
+  for (int i = 0; i < 6 * fps; i++) play(pad);
+  check(s.world != World.monolith, 're-enabled candidates lost their scores');
+}
+
 void main() {
   for (final fps in [30, 60]) returns(fps);
+  for (final fps in [30, 60]) {
+    for (final morph in [true, false]) sceneStability(fps, morph);
+  }
   controls();
   rhythm();
   print(

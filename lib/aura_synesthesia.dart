@@ -18,10 +18,6 @@ import 'src/director.dart';
 import 'src/engine.dart';
 
 const _enabled = SwitchOption('aura_synesthesia.enabled');
-const _pipeline = ChoiceOption(
-  'aura_synesthesia.pipeline',
-  initial: 'dynamics',
-);
 const _mode = ChoiceOption('aura_synesthesia.mode', initial: 'adaptive');
 const _pinned = ChoiceOption('aura_synesthesia.scene', initial: 'velocity');
 const _width = ChoiceOption('aura_synesthesia.width', initial: '1280');
@@ -126,12 +122,11 @@ final class SynesthesiaWallpaper implements ShellSurface {
     return Consumer(
       builder: (context, ref, _) {
         if (!_enabled.watch(ref)) return const SizedBox.shrink();
-        final pipeline = _named(Pipeline.values, _pipeline.watch(ref));
         return _Wall((
-          pipeline: pipeline,
+          pipeline: defaults.pipeline,
           enabledMask: _mask(ref),
           mode: _named(Mode.values, _mode.watch(ref)),
-          pinned: _named(pipeline.worlds, _pinned.watch(ref)),
+          pinned: _named(World.values, _pinned.watch(ref)),
           width: switch (_width.watch(ref)) {
             '960' => 960,
             '1920' => 1920,
@@ -212,21 +207,16 @@ Map<String, String> _modes(bool ru) => {
   'locked': ru ? 'Одна сцена' : 'Locked',
 };
 
-const _engines = {
-  'dynamics': '0.7 Dynamics',
-  'expression': '0.6 Expression',
-  'matter': '0.5 Matter',
-  'momentum': '0.4 Momentum',
-};
+final _switchable = World.values.where((w) => w != World.nacre);
 final _active = [
-  for (final w in Pipeline.matter.worlds)
+  for (final w in _switchable)
     SwitchOption('aura_synesthesia.active.${w.name}', initial: true),
 ];
 const _nacre = ChoiceOption('aura_synesthesia.active.nacre', initial: 'auto');
 
 int _mask(WidgetRef ref) {
   int mask = 0;
-  for (final w in Pipeline.matter.worlds) {
+  for (final w in _switchable) {
     if (_active[w.index].watch(ref)) mask |= 1 << w.index;
   }
   // Auto preserves legacy subsets. Distinguish all nine explicitly selected
@@ -274,31 +264,20 @@ final class SynesthesiaSettings implements ShellSettingsPage {
             ? 'Визуализатор на всех экранах'
             : 'Visualizer on all displays',
       ),
-      SettingsRow(
-        _pipeline,
-        label: ru ? 'Движок' : 'Engine',
-        choices: _engines,
-        description: ru
-            ? 'Dynamics и Expression: десять сцен, включая Nacre. Matter: девять. Momentum: шесть исходных сцен и подбор 0.4.'
-            : 'Dynamics and Expression: ten worlds including Nacre. Matter: nine. Momentum: the original six and 0.4 selection.',
-      ),
       SettingsRow(_mode, label: ru ? 'Режим' : 'Mode', choices: _modes(ru)),
       SettingsRow(
         _pinned,
         label: ru ? 'Сцена для фиксации' : 'Locked scene',
         choices: {for (final w in World.values) w.name: w.title},
-        description: ru
-            ? 'Nacre доступна в Dynamics и Expression. Вместо недоступной сцены временно используется Velocity.'
-            : 'Nacre requires Dynamics or Expression. Unsupported scenes temporarily fall back to Velocity.',
       ),
-      for (final w in Pipeline.matter.worlds)
+      for (final w in _switchable)
         SettingsRow(
           _active[w.index],
           label: '${ru ? "Авто" : "Auto"} · ${w.title}',
           description: w == World.velocity
               ? (ru
-                    ? 'Только адаптивный режим Dynamics, Expression и Matter. Если выключены все, доступны все.'
-                    : 'Adaptive mode only, in Dynamics, Expression and Matter. Turning all off resets the filter.')
+                    ? 'Только для адаптивного режима. Если выключены все, доступны все.'
+                    : 'Adaptive mode only. Turning all off resets the filter.')
               : '',
         ),
       SettingsRow(
@@ -310,23 +289,23 @@ final class SynesthesiaSettings implements ShellSettingsPage {
           'off': ru ? 'Исключить' : 'Exclude',
         },
         description: ru
-            ? 'В Dynamics и Expression по умолчанию Nacre доступна, если включены все девять других сцен или ни одной.'
-            : 'In Dynamics and Expression, Nacre is included by default when all or none of the other nine worlds are enabled.',
+            ? 'По умолчанию Nacre доступна, если включены все девять других сцен или ни одной.'
+            : 'Nacre is included by default when all or none of the other nine worlds are enabled.',
       ),
       SettingsRow(_strength, label: ru ? 'Интенсивность' : 'Intensity'),
       SettingsRow(
         _reactivity,
         label: ru ? 'Отклик' : 'Reactivity',
         description: ru
-            ? 'В Dynamics задаёт, насколько сильно ритм и протяжённый бас деформируют сцену.'
-            : 'In Dynamics, sets how strongly rhythm and sustained bass deform the scene.',
+            ? 'Задаёт, насколько сильно ритм и протяжённый бас деформируют сцену.'
+            : 'Sets how strongly rhythm and sustained bass deform the scene.',
       ),
       SettingsRow(
         _dropFx,
         label: ru ? 'Эффекты на дропах' : 'Drop FX',
         description: ru
-            ? 'В Dynamics управляет силой цветового взрыва Supernova и затуханием света при резком обрыве звука.'
-            : 'In Dynamics, controls the Supernova colour burst and how much light recedes when the sound cuts out.',
+            ? 'Управляет силой цветового взрыва Supernova и затуханием света при резком обрыве звука.'
+            : 'Controls the Supernova colour burst and how much light recedes when the sound cuts out.',
       ),
       SettingsRow(
         _details,
@@ -353,8 +332,8 @@ final class SynesthesiaSettings implements ShellSettingsPage {
         _flightFx,
         label: ru ? 'Эффекты полёта' : 'Flight FX',
         description: ru
-            ? 'Параллакс и ускорение в такт музыке. В Dynamics также усиливает рывок вперёд на ударе.'
-            : 'Parallax and acceleration with the music. In Dynamics, also controls the forward surge on impact.',
+            ? 'Параллакс, ускорение в такт музыке и рывок вперёд на ударе.'
+            : 'Parallax, acceleration with the music and the forward surge on impact.',
       ),
       SettingsRow(
         _roll,
@@ -409,14 +388,13 @@ class _Controls extends ConsumerWidget {
     final ru = _ru(context);
     final theme = context.shellTheme;
     final on = _enabled.watch(ref);
-    final pipeline = _named(Pipeline.values, _pipeline.watch(ref));
     final mode = _named(Mode.values, _mode.watch(ref));
     final title = theme.text.cardTitle.copyWith(fontSize: 14);
     final label = theme.text.base.copyWith(fontSize: 12);
-    final mask = pipeline.adaptiveMask(_mask(ref));
-    final pinned = _named(pipeline.worlds, _pinned.watch(ref));
+    final mask = defaults.pipeline.adaptiveMask(_mask(ref));
+    final pinned = _named(World.values, _pinned.watch(ref));
     void move(int direction) {
-      final list = pipeline.worlds
+      final list = World.values
           .where((w) => mode != Mode.adaptive || mask & (1 << w.index) != 0)
           .toList();
       final i = list.indexOf(mode == Mode.locked ? pinned : engine.world);
@@ -467,26 +445,6 @@ class _Controls extends ConsumerWidget {
           ),
         ),
         if (on) ...[
-          const SizedBox(height: 5),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: theme.colors.hairlineSoft,
-              borderRadius: theme.borderRadius(12),
-            ),
-            child: Row(
-              children: [
-                for (final entry in _engines.entries)
-                  Expanded(
-                    child: _Choice(
-                      label: entry.value,
-                      active: entry.key == pipeline.name,
-                      onTap: () => _pipeline.save(ref, entry.key),
-                    ),
-                  ),
-              ],
-            ),
-          ),
           const SizedBox(height: 8),
           _Preview(pinned: mode == Mode.locked ? pinned : null),
           Row(
@@ -504,8 +462,7 @@ class _Controls extends ConsumerWidget {
                     final next =
                         Mode.values[(mode.index + 1) % Mode.values.length];
                     if (next == Mode.locked) {
-                      final world = _named(pipeline.worlds, engine.world.name);
-                      _pinned.save(ref, world.name);
+                      _pinned.save(ref, engine.world.name);
                     }
                     _mode.save(ref, next.name);
                   },
@@ -747,7 +704,6 @@ class _FineTuneState extends ConsumerState<_FineTune> {
     final ru = _ru(context);
     final theme = context.shellTheme;
     final palette = _named(Palette.values, _palette.watch(ref));
-    final dynamics = _pipeline.watch(ref) == Pipeline.dynamics.name;
     final heading = ru ? 'Настройка' : 'Fine-tune';
     final morph = _morph.watch(ref);
     final color = _dynamicColor.watch(ref);
@@ -845,9 +801,7 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                     ),
                     _Level(
                       option: _flightFx,
-                      label: dynamics
-                          ? (ru ? 'Полёт' : 'Flight')
-                          : (ru ? 'Параллакс' : 'Parallax'),
+                      label: ru ? 'Полёт' : 'Flight',
                       preview: (v) => engine.previewFlightFx = v,
                     ),
                     _Level(
@@ -865,19 +819,18 @@ class _FineTuneState extends ConsumerState<_FineTune> {
                       label: ru ? 'Дропы' : 'Drop FX',
                       preview: (v) => engine.previewDropFx = v,
                     ),
-                    if (dynamics)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          ru
-                              ? 'Скорость — движение вперёд. Полёт — параллакс и рывки. Отклик — давление баса и ритм. Дропы — цветовой взрыв и затухание в паузах.'
-                              : 'Speed sets forward travel. Flight controls parallax and surges. Reactivity follows bass pressure and rhythm. Drop FX controls colour bursts and dimming in breaks.',
-                          style: theme.text.base.copyWith(
-                            fontSize: 11,
-                            color: theme.colors.textSecondary,
-                          ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        ru
+                            ? 'Скорость — движение вперёд. Полёт — параллакс и рывки. Отклик — давление баса и ритм. Дропы — цветовой взрыв и затухание в паузах.'
+                            : 'Speed sets forward travel. Flight controls parallax and surges. Reactivity follows bass pressure and rhythm. Drop FX controls colour bursts and dimming in breaks.',
+                        style: theme.text.base.copyWith(
+                          fontSize: 11,
+                          color: theme.colors.textSecondary,
                         ),
                       ),
+                    ),
                     const SizedBox(height: 4),
                     Row(
                       children: [

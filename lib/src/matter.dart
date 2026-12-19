@@ -125,6 +125,9 @@ class Matter {
     );
   }
 
+  // Only these hits actually advance the press. Loud sustained sub-bass and
+  // rapid treble transients alone should not be mistaken for a working gear.
+  double get hammering => _unit(_kicks * .64);
   List<double> get scores => [_mass, _choir, _broken];
   List<double> packetFor(bool suppressFractures) => [
     _unit(_closing * 1.48),

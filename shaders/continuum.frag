@@ -891,8 +891,10 @@ vec3 sky(vec2 p) {
 // A common gimbal carries two opposed stacks. Each carriage splits again along
 // a local axis; on an impact its mate closes the kerf, without moving the eye.
 vec3 monolith(vec2 uv) {
-    float phase=uRatchet+.31*uDrift+tau*uSeed;
-    float recoil=uSlam;
+    // The press keeps turning through missing kicks, even in Locked with
+    // the camera parked. This phase is integrated, not scaled by a transient.
+    float phase=uRatchet+.31*uDrift+tau*uSeed+.48*uDynamics*uSilk;
+    float recoil=max(uSlam,.66*uImpact);
     float spread=.08+.33*(1.-recoil)+.46*uRelease;
     float dolly=.42*sin(.55*uTravel)+.21*sin(.37*uBreath);
     vec3 ro=vec3(0.,0.,-4.85+dolly), rd=normalize(vec3(uv,2.25));

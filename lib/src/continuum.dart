@@ -92,7 +92,7 @@ typedef Config = ({
 });
 
 const Config defaults = (
-  pipeline: Pipeline.matter,
+  pipeline: Pipeline.dynamics,
   enabledMask: 511,
   mode: Mode.adaptive,
   pinned: World.velocity,
@@ -147,6 +147,8 @@ class Continuum {
   bool _cold = true, _manual = false;
   Mode? _mode;
   World? _challenger;
+  final _phrase = List.filled(World.values.length, 0.0);
+  bool _hasPhrase = false;
   double _evidence = 0, _shuffle = 0;
   double _mean = 0, _bass = 0, _mid = 0, _high = 0, _stereo = 0, _tone = 0;
   double _pulse = 0, _air = 0, _motor = 0, _shape = .5, _strain = 0;
@@ -187,6 +189,7 @@ class Continuum {
     _vocal = _phraseTime = 0;
     _direction = _pan = _shimmer = _foldHit = 0;
     _challenger = _previous = null;
+    _hasPhrase = false;
     stage = Stage();
     matter = Matter();
     _seen = 0;
@@ -258,11 +261,35 @@ class Continuum {
     ];
   }
 
+  // A single hit drives the shader, not the choice of the next scene.
+  // Average *before* applying the mask so an excluded score never
+  // poisons the history, and filters can still take effect immediately.
+  void _phraseScores(List<double> scores, double dt) {
+    final heavy = dynamics.mass;
+    final runs = dynamics.rush;
+    final breaks = runs * dynamics.fracture;
+    final press = matter.hammering * stage.pressure;
+    scores[World.chroma.index] -= .38 * heavy + .18 * breaks;
+    scores[World.monolith.index] +=
+        heavy * press * (1.17 - .84 * runs - .28 * _thrust) -
+        .85 * (1 - press) -
+        .46 * runs;
+    scores[World.velocity.index] += 1.14 * runs * max(heavy, _thrust);
+    scores[World.rupture.index] += breaks * (.56 + 1.6 * heavy);
+    final k = _hasPhrase ? 1 - exp(-dt / .62) : 1.0;
+    for (var i = 0; i < scores.length; i++) {
+      _phrase[i] += k * (scores[i] - _phrase[i]);
+      scores[i] = _phrase[i];
+    }
+    _hasPhrase = true;
+  }
+
   void _decide(double dt, Config c, bool impact) {
     final worlds = c.pipeline.worlds;
     if (_mode != c.mode) {
       if (_mode != null) _manual = false;
       _mode = c.mode;
+      _hasPhrase = false;
       _evidence = 0;
       _challenger = null;
       if (c.mode == Mode.shuffle && (!_cold || _manual)) _aim(world);
@@ -294,17 +321,8 @@ class Continuum {
             .29 * _air,
       );
     }
-    if (c.pipeline == Pipeline.dynamics) {
-      // Pick by sustained weight and articulation, not by the drop timer.
-      final heavy = dynamics.mass;
-      final runs = dynamics.rush;
-      final breaks = runs * dynamics.fracture;
-      scores[World.chroma.index] -= .38 * heavy + .18 * breaks;
-      scores[World.monolith.index] +=
-          heavy * (1.17 - .84 * runs - .28 * _thrust);
-      scores[World.velocity.index] += .96 * runs * max(heavy, _thrust);
-      scores[World.rupture.index] += breaks * (.56 + 1.6 * heavy);
-    }
+    final physical = c.pipeline == Pipeline.dynamics;
+    if (physical) _phraseScores(scores, dt);
     final mask = c.pipeline.adaptiveMask(c.enabledMask);
     bool allowed(World w) => worlds.contains(w) && mask & (1 << w.index) != 0;
     for (final w in worlds) {
@@ -323,12 +341,37 @@ class Continuum {
       max(music.change, _distance),
       .55 * (_thrust - _coast).abs(),
     );
+    if (physical && impact) _manual = false;
     if (_manual && !impact && novelty < .46) return;
     if (expression) {
       // A release is already a major transformation within a material.
       // Avoid a blind detour via Prism on the way to a different winner.
       final lead = scores[winner.index] - scores[world.index];
       final forming = 1 - weights[world.index];
+      if (physical) {
+        // A Supernova already expresses the attack. Don't spend a second
+        // transition on the build-up that still dominates the analyser.
+        final returning = winner == _previous;
+        final margin =
+            .16 - .05 * c.reactivity + .26 * forming + (returning ? .09 : 0);
+        if (impact || winner == world || lead < margin) {
+          _evidence = impact ? 0 : max(0, _evidence - dt * 1.5);
+          return;
+        }
+        if (_challenger != winner) {
+          _challenger = winner;
+          _evidence = 0;
+        }
+        _evidence +=
+            dt *
+            (.24 + .33 * novelty + min(.60, lead - margin)) *
+            (.78 + .22 * c.reactivity);
+        if (_evidence >= 1 + .95 * forming + (returning ? .25 : 0)) {
+          _manual = false;
+          _aim(winner);
+        }
+        return;
+      }
       final returnCost = winner == _previous ? .105 : 0.0;
       final margin =
           .27 -
