@@ -56,29 +56,36 @@ class Envelope {
 /// Music-independent wallpaper visibility gate, shared by both engines.
 class Director {
   static const wallpaperDelay = Duration(seconds: 10);
+  static const wallpaperFade = Duration(milliseconds: 1800);
   static const threshold = .00016;
-  double opacity = 0, _quiet = wallpaperDelay.inSeconds.toDouble();
-  bool black = false;
+  double opacity = 0, backingOpacity = .5;
+  double _quiet = double.infinity;
 
-  // Idle means the scene can stop rendering, even during the black hold.
+  // The shader sleeps through both the black hold and the wallpaper fade.
   bool get idle => opacity == 0 && _quiet > 2;
 
   void reset() {
-    _quiet = wallpaperDelay.inSeconds.toDouble();
+    _quiet = double.infinity;
     opacity = 0;
-    black = false;
+    backingOpacity = .5;
   }
 
   // The live engine measures silence independently of its capped frame dt.
   void step(double dt, AudioFrame a, {double? quietSeconds}) {
     _quiet = quietSeconds ?? (a.level > threshold ? 0 : _quiet + dt);
-    if (_quiet >= wallpaperDelay.inSeconds) return reset();
+    final elapsed = _quiet - wallpaperDelay.inSeconds;
+    if (elapsed >= 0) {
+      opacity = 0;
+      final t = (elapsed * 1000 / wallpaperFade.inMilliseconds).clamp(0.0, 1.0);
+      backingOpacity = 1 - .5 * t * t * (3 - 2 * t);
+      return;
+    }
     opacity = (opacity + dt * (_quiet > 2 ? -1.4 : 2.4)).clamp(0.0, 1.0);
-    // Keep the opaque backing through a resumed fade-in, until hidden.
+    // Freeze the current backing on resume until the scene hides it.
     if (_quiet > 2) {
-      black = true;
+      backingOpacity = 1;
     } else if (opacity == 1) {
-      black = false;
+      backingOpacity = .5;
     }
   }
 }

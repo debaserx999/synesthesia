@@ -19,33 +19,65 @@ void main() {
     }
   }
 
-  check(d.idle && !d.black, 'cold start');
+  check(d.idle && d.backingOpacity == .5, 'cold start');
   play(150, silence);
-  check(d.idle && !d.black, 'initial silence must not cover wallpaper');
+  check(d.idle && d.backingOpacity == .5, 'initial silence');
   play(50, music);
   check(d.opacity == 1, 'fade in');
   d.step(2, silence);
   check(d.opacity == 1, 'short pauses must not hide a scene');
   play(15, silence);
-  check(d.black && d.opacity > 0 && d.opacity < 1, 'fade over black');
+  check(
+    d.backingOpacity == 1 && d.opacity > 0 && d.opacity < 1,
+    'fade over black',
+  );
   d.step(.02, music);
-  check(d.black && d.opacity < 1, 'resume mid-fade without wallpaper');
+  check(
+    d.backingOpacity == 1 && d.opacity < 1,
+    'resume mid-fade without wallpaper',
+  );
   play(50, music);
   play(150, silence);
-  check(d.idle && d.black, 'stop rendering while holding black');
+  check(d.idle && d.backingOpacity == 1, 'stop rendering while holding black');
   d.step(.02, silence, quietSeconds: 9.999);
-  check(d.idle && d.black, 'hold until ten seconds');
+  check(d.idle && d.backingOpacity == 1, 'hold until ten seconds');
   d.step(.02, music);
-  check(!d.idle && d.black && d.opacity > 0, 'resume over black');
+  check(!d.idle && d.backingOpacity == 1 && d.opacity > 0, 'resume over black');
   play(50, music);
   play(150, silence);
-  check(d.idle && d.black, 'new pause gets its own hold');
-  d.step(.02, silence, quietSeconds: 10);
-  check(d.idle && !d.black, 'wallpaper at ten seconds total');
+  check(d.idle && d.backingOpacity == 1, 'new pause gets its own hold');
+  void backingAt(double seconds, double expected) {
+    d.step(.02, silence, quietSeconds: seconds);
+    check(d.idle && d.opacity == 0, 'shader idle at $seconds');
+    check((d.backingOpacity - expected).abs() < 1e-9, 'backing at $seconds');
+  }
+
+  // Smoothstep, measured from the last sound rather than capped frame dt.
+  backingAt(10, 1);
+  backingAt(10.45, .921875);
+  backingAt(10.9, .75);
+  backingAt(11.35, .578125);
+  backingAt(11.8, .5);
+  backingAt(60, .5);
+  d.step(.02, music);
+  check(d.opacity > 0 && d.backingOpacity == .5, 'resume from wallpaper');
   play(50, music);
+  backingAt(10.9, .75);
+  final partial = d.backingOpacity;
+  play(15, music);
+  check(
+    d.opacity > 0 && d.opacity < 1 && d.backingOpacity == partial,
+    'resume without flashing the backing',
+  );
+  play(50, music);
+  check(d.opacity == 1, 'resume finishes');
   play(150, silence);
+  check(d.idle && d.backingOpacity == 1, 'hold after interrupted reveal');
+  backingAt(10.45, .921875);
   d.reset();
-  check(d.idle && !d.black, 'shutdown clears black immediately');
+  check(d.idle && d.backingOpacity == .5, 'shutdown cancels reveal');
+  play(150, silence);
+  check(d.idle && d.backingOpacity == .5, 'reset stays at wallpaper');
   play(8000, vocal);
   check(d.opacity == 1, 'vocal without bass');
   final env = Envelope();
@@ -87,6 +119,6 @@ void main() {
     }
   }
   print(
-    'PASS: silence, idle, envelopes, no-bass vocals, adaptive masks, lock and shuffle',
+    'PASS: silence, wallpaper easing, resume, idle, envelopes, no-bass vocals, adaptive masks, lock and shuffle',
   );
 }

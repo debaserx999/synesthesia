@@ -31,7 +31,7 @@ class VisualEngine extends ChangeNotifier {
   String? get problem => _renderError ?? _captureError;
   World get world => _flow.world;
   double get opacity => _director.opacity;
-  bool get black => _director.black;
+  double get backingOpacity => _director.backingOpacity;
   bool get running => _views.isNotEmpty;
   Config config = defaults;
   double? previewIntensity, previewReactivity, previewDropFx;
@@ -78,6 +78,8 @@ class VisualEngine extends ChangeNotifier {
             );
             _lastAudio = now;
             if (frame.level > Director.threshold) {
+              // Sleeping time must not advance the first frame of a fade-in.
+              if (_director.idle) _last = now;
               _lastSound = now;
               _wallpaperTimer?.cancel();
               _wallpaperTimer = null;
@@ -108,7 +110,10 @@ class VisualEngine extends ChangeNotifier {
   void detach(Object key) {
     if (!_views.remove(key) || running) return;
     _generation++;
-    _clock.stop();
+    _clock
+      ..stop()
+      ..reset();
+    _lastAudio = _lastSound = 0;
     _timer?.cancel();
     _timer = null;
     _wallpaperTimer?.cancel();
@@ -164,33 +169,36 @@ class VisualEngine extends ChangeNotifier {
     final now = _clock.elapsedMicroseconds;
     final dt = ((now - _last) * .000001).clamp(.001, .10);
     _last = now;
-    final audio = _envelope.follow(
-      now - _lastAudio > 300000 ? const AudioFrame() : _audio,
-      dt,
-    );
     final quiet = now - _lastSound;
-    _director.step(dt, audio, quietSeconds: quiet * .000001);
+    _director.step(dt, _audio, quietSeconds: quiet * .000001);
     if (_director.idle) {
-      _releaseImages();
-      _flow = Continuum();
-      _envelope = Envelope();
-      if (black) {
-        // One repaint at the deadline, no scene ticks during the hold.
-        final remaining = Director.wallpaperDelay.inMicroseconds - quiet;
+      final stopped = image != null;
+      if (stopped) {
+        _releaseImages();
+        _flow = Continuum();
+        _envelope = Envelope();
+      }
+      final remaining = Director.wallpaperDelay.inMicroseconds - quiet;
+      if (remaining > 0) {
+        // Sleep until the fade starts. Recheck silence on the next vsync.
         _wallpaperTimer = Timer(
           Duration(milliseconds: (remaining + 999) ~/ 1000),
           () {
             _wallpaperTimer = null;
-            _director.reset();
-            frames.value++;
-            notifyListeners();
+            _schedule();
           },
         );
+      } else if (backingOpacity > .5) {
+        _scheduleNext();
       }
       frames.value++;
-      notifyListeners();
-      return; // Only a new non-silent audio frame wakes us.
+      if (stopped) notifyListeners();
+      return;
     }
+    final audio = _envelope.follow(
+      now - _lastAudio > 300000 ? const AudioFrame() : _audio,
+      dt,
+    );
     final first = image == null;
     final width = config.width;
     final height = width * 9 ~/ 16;
@@ -234,6 +242,11 @@ class VisualEngine extends ChangeNotifier {
     previous?.dispose();
     frames.value++;
     if (first || changed) notifyListeners();
+    _scheduleNext();
+  }
+
+  void _scheduleNext() {
+    if (!running) return;
     // Do not keep an unrestricted ticker running on the 180 Hz output.
     _timer = Timer(Duration(microseconds: 1000000 ~/ config.fps - 2200), () {
       _timer = null;
@@ -255,9 +268,7 @@ class SharedFrame extends CustomPainter {
     final dest = Offset.zero & size;
     final frame = engine.image;
     if (frame == null || engine.opacity < 1) {
-      final backing = engine.black
-          ? const Color(0xff000000)
-          : const Color(0x80000000);
+      final backing = Color.fromRGBO(0, 0, 0, engine.backingOpacity);
       canvas.drawRect(dest, Paint()..color = backing);
     }
     if (frame == null) return;

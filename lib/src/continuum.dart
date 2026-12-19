@@ -63,6 +63,7 @@ enum Drop {
   negative,
   light,
   gravity,
+  inversion,
 }
 
 typedef Config = ({
@@ -427,9 +428,13 @@ class Continuum {
     }
   }
 
-  void _strike() {
+  void _strike(bool expression) {
     _eventAge = 0;
     _eventSeed = _random.nextDouble();
+    if (expression) {
+      drop = Drop.inversion;
+      return;
+    }
     final preferred = switch (world) {
       World.prism => Drop.overdrive,
       World.velocity => Drop.collapse,
@@ -444,7 +449,7 @@ class Continuum {
     };
     drop = _random.nextDouble() < .52
         ? preferred
-        : Drop.values[_random.nextInt(Drop.values.length)];
+        : Drop.values[_random.nextInt(Drop.inversion.index)];
   }
 
   /// Arguments are display seconds and the de-jittered envelope, not raw FFT.
@@ -502,23 +507,29 @@ class Continuum {
         dt,
         _singing ? .16 : .36,
       );
-      _phraseTime += dt * _vocal * (.58 + .72 * _lead);
+      // Confidence controls expression, not the clock. The strict gate is
+      // still useful for choosing the world, never for freezing its pose.
+      final phrasing = _sat(
+        .5 * _lead + .32 * music.voice + .54 * melody.vocal,
+      );
+      final response = _sat(.21 + .60 * phrasing + .65 * _vocal);
+      _phraseTime += dt * (.48 + .96 * phrasing + .81 * _vocal);
       // The tracker updates at FFT hops. A note handoff isn't a teleport:
       // integrate the shape on the frame clock, with a strict slew limit.
       double follow(double x, double y, double tau, double limit) =>
           x + (_approach(x, y, dt, tau) - x).clamp(-limit * dt, limit * dt);
-      _note = follow(_note, _singing ? melody.pitch : .5, .22, .48);
-      _direction = follow(_direction, _singing ? melody.slope : 0, .24, 1.3);
-      _pan = follow(_pan, _singing ? melody.pan : 0, .31, .85);
-      _shimmer = follow(_shimmer, _singing ? melody.vibrato : 0, .11, 3.3);
-      _foldHit = follow(_foldHit, _singing ? melody.articulation : 0, .14, 3.6);
+      _note = follow(_note, .5 + response * (melody.pitch - .5), .22, .48);
+      _direction = follow(_direction, response * melody.slope, .24, 1.3);
+      _pan = follow(_pan, response * melody.pan, .31, .85);
+      _shimmer = follow(_shimmer, response * melody.vibrato, .11, 3.3);
+      _foldHit = follow(_foldHit, response * melody.articulation, .14, 3.6);
       _preview = music.attack * c.dropFx;
     }
     _eventAge += dt;
     final impact = music.drops > _seen;
     _seen = music.drops;
     if (a.level > Director.threshold) _decide(dt, c, impact);
-    if (impact) _strike();
+    if (impact) _strike(expression);
     if (a.level > Director.threshold || _cold) _followColour(dt, c, impact);
     _strain = low(_strain, music.anticipation * .62 + music.tension * .38, .21);
     _release = _approach(_release, music.release * c.dropFx, dt, .055);

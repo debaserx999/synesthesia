@@ -47,7 +47,7 @@ Future<void> main() async {
   );
   final a = Object(), b = Object();
   try {
-    if (engine.black) throw StateError('black on cold start');
+    if (engine.backingOpacity != .5) throw StateError('black on cold start');
     for (final mode in [
       Pipeline.matter,
       Pipeline.momentum,
@@ -81,18 +81,40 @@ Future<void> main() async {
     for (int i = 0; i < 70 && engine.image != null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    if (engine.opacity != 0 || engine.image != null || !engine.black)
+    if (engine.opacity != 0 ||
+        engine.image != null ||
+        engine.backingOpacity != 1)
       throw StateError('expected idle on opaque black');
     final last = engine.frames.value;
-    // Fade ends around 2.7 s; wallpaper should return ~7.3 s later.
+    // Scene stops around 2.7 s; the wallpaper fade starts ~7.3 s later.
     await Future<void>.delayed(const Duration(seconds: 6));
-    if (engine.frames.value != last || !engine.black)
+    if (engine.frames.value != last || engine.backingOpacity != 1)
       throw StateError('idle still rendering or black released early');
-    await Future<void>.delayed(const Duration(milliseconds: 2200));
-    if (engine.frames.value != last + 1 || engine.black || engine.image != null)
-      throw StateError('expected a single wallpaper repaint');
+    final fade = <double>[];
+    bool rendered = false;
+    void sample() {
+      fade.add(engine.backingOpacity);
+      if (engine.image != null || engine.opacity != 0) rendered = true;
+    }
+
+    engine.frames.addListener(sample);
+    await Future<void>.delayed(const Duration(milliseconds: 3600));
+    engine.frames.removeListener(sample);
+    if (rendered || fade.length < 10 || fade.first < .95 || fade.last != .5)
+      throw StateError('expected backing-only fade: $fade');
+    for (int i = 1; i < fade.length; i++) {
+      final delta = fade[i - 1] - fade[i];
+      if (delta < 0 || delta > .1) throw StateError('backing jumped: $fade');
+    }
+    final settled = engine.frames.value;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (engine.frames.value != settled || engine.image != null)
+      throw StateError('wallpaper fade did not stop');
+    print(
+      'wallpaper: ${fade.length} backing-only frames, stopped at ${fade.last}',
+    );
     engine.detach(b);
-    if (engine.running || engine.image != null || engine.black)
+    if (engine.running || engine.image != null || engine.backingOpacity != .5)
       throw StateError('shutdown');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     print('RUN_OK');

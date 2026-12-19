@@ -15,6 +15,16 @@ void main() {
   check(Pipeline.matter.adaptiveMask(512) == 511, 'empty fallback');
   check(Pipeline.momentum.adaptiveMask(512) == 63, 'legacy ignores filter');
   final c = options(pipeline: p, mode: Mode.adaptive);
+  final locked = options(pipeline: p, pinned: World.nacre);
+  final solo = Continuum();
+  for (var i = 0; i < 240; i++) {
+    tick(solo, vocal, locked);
+  }
+  final pose = solo.uniforms(vocal, locked);
+  check(
+    pose[123] > .99 && pose[127] == 0 && pose[132] > 1.8,
+    'locked Nacre stopped without identifiable vocal harmonics',
+  );
   final s = Continuum(random: Random(8));
   for (var i = 0; i < 600; i++) {
     tick(s, vocal, c);
@@ -55,8 +65,8 @@ void main() {
     final v = s.uniforms(note, c);
     if (i < 120)
       check(
-        v[132] == 0 && s.world != World.nacre,
-        'pure sine opened vocal gate',
+        v[132] > previous[132] && v[127] == 0 && s.world != World.nacre,
+        'weak signal froze Nacre or opened vocal gate',
       );
     check(
       (v[124] - previous[124]).abs() <= .741 * dt &&
@@ -102,7 +112,9 @@ void main() {
       tick(a, drop, cfg);
     }
     check(
-      a.music.drops == 1 && a.world == World.cathedral,
+      a.music.drops == 1 &&
+          a.world == World.cathedral &&
+          a.drop == Drop.inversion,
       'double drop or lost lock',
     );
   }

@@ -538,47 +538,88 @@ vec3 ejecta(vec3 under,vec2 p,float age,float seed,float gain) {
     return mix(under,paint,coverage)+(ink+.23)*gloss*fade*gain;
 }
 
-// Ballistic pigment. Project each droplet from camera space, resolving
-// overlaps by front depth. The near plane is never crossed. Stagger the
-// apices so some beads are receding while others are still approaching.
-vec3 pearls(vec3 under,vec2 p,float age,float seed,float gain) {
-    vec2 source=sourceOfInk(seed);
-    float nearest=10.;
-    vec3 result=under;
-    for(int i=0;i<48;i++) {
-        vec2 id=vec2(float(i)+.31,seed*13.);
-        float a=hash(id), b=hash(id+4.1), c=hash(id+7.8);
-        float t=sat((age-.28*a)/(1.53+.67*b));
-        if(t<=.0 || t>=1.) continue;
-        float rise=smoothstep(0.,.34+.17*c,t);
-        float fall=smoothstep(.34+.17*c,1.,t);
-        float z=mix(2.18,.38+.69*a,rise)+fall*3.8;
-        float theta=float(i)*2.39996+seed*6.+(.25+.61*c)*t;
-        vec2 axis=vec2(cos(theta),sin(theta));
-        vec2 drift=vec2(-axis.y,axis.x)*sin(t*pi)*.17*(b-.5);
-        vec2 pos=source*(1.-rise*.74)+axis*(.23+1.32*b)*sin(pi*t)+drift;
-        pos.y+=.53*t*(t-.44);
-        vec2 delta=p-pos/z;
-        float radius=(.013+.068*c*c)*(.32+.68*rise)/z;
-        float aa=1.65/uSize.y;
-        if(dot(delta,delta)>sq(radius+aa)) continue;
-        vec2 xy=delta/radius;
-        float h=sqrt(max(0.,1.-dot(xy,xy)));
-        float depth=z*(1.-h*radius);
-        if(depth>=nearest) continue;
-        nearest=depth;
-        vec3 normal=vec3(xy,h);
-        float spec=pow(sat(dot(normal,vec3(-.38,-.46,.802))),32.);
-        float caustic=pow(sat(dot(normal,vec3(.49,.58,.65))),7.);
-        float fresnel=pow(1.-h,3.);
-        vec3 paint=dye(theta+3.1*a);
-        vec3 spectrum=.5+.5*cos(vec3(0.,2.094,4.189)+seed*12.+a*6.);
-        paint=mix(paint,spectrum*spectrum,smoothstep(.2,.68,uSpread));
-        vec3 bead=paint*(.29+.93*h+1.75*caustic)+vec3(3.8*spec)+(.3+edge())*fresnel;
-        float cover=(1.-smoothstep(radius-aa,radius+aa,length(delta)))*smoothstep(0.,.11,t)*(1.-smoothstep(.68,1.,t));
-        result=mix(under,bead,sat(gain)*cover);
+// Inversion. Trace the camera ray against a fan of rigid mirror panes.
+// At rest the panes exactly tessellate z=1. Only the winning intersection
+// is shaded, using the live world, not a second render or a captured frame.
+vec2 inversion(vec2 uv, out vec3 transmission, out vec3 radiance) {
+    float t=uAge;
+    float open=smoothstep(0.,.36,t)*(1.-smoothstep(.44,2.08,t));
+    float force=uFx*open;
+    vec2 centre=vec2(.23,.12)*sin(vec2(9.,17.)*uOrigin)*(1.-uNacre);
+    float tilt=.44*(uOrigin-.5);
+    mat2 basis=spin(tilt), camera=spin(.22*force*sin(3.*t));
+    vec2 ray=camera*basis*(uv-centre);
+    float r=length(ray);
+    vec2 size=vec2(.36,.29);
+    float expansion=1.+.49*force;
+    float depth=1.-.29*force;
+    vec2 grid=ray*depth/(size*expansion);
+    float nearest=5., seam=0., side=0., key=0., sweep=0.;
+    vec2 mapped=vec2(0.), prism=vec2(0.);
+    for(int j=-1;j<=1;j++) {
+        float row=floor(grid.y+.5)+float(j);
+        float offset=.65*(hash(vec2(row,uOrigin))-.5);
+        for(int i=-1;i<=1;i++) {
+            vec2 id=vec2(floor(grid.x-offset+.5)+offset+float(i),row);
+            vec2 pos=id*size;
+            float k=hash(id+uOrigin*19.);
+            float h=hash(id.yx+uOrigin*11.+5.);
+            float lag=min(.3,.121*length(pos)+.086*h);
+            float wave=smoothstep(lag,lag+.33,t)*(1.-smoothstep(.39+lag,1.78+lag,t));
+            float turn=uFx*wave*(2.68+1.67*k);
+            vec2 axis=spin(1.82*(h-.5))*normalize(pos+vec2(.061,.033));
+            vec2 tangent=vec2(-axis.y,axis.x);
+            float sn=sin(turn), cs=cos(turn);
+            vec3 pivot=vec3(pos*expansion,depth+force*.27*(h-.5));
+            vec3 normal=vec3(sn*axis,cs);
+            float facing=dot(normal,vec3(ray,1.));
+            if(abs(facing)<.0001) continue;
+            float z=dot(normal,pivot)/facing;
+            if(z<.16 || z>=nearest) continue;
+            vec3 d=vec3(ray,1.)*z-pivot;
+            vec2 local=axis*(dot(d.xy,axis)*cs-d.z*sn)+tangent*dot(d.xy,tangent);
+            vec2 border=size*.5-abs(local);
+            if(min(border.x,border.y)<0.) continue;
+            nearest=z;
+            side=abs(facing)/sqrt(1.+r*r);
+            seam=min(border.x,border.y)*min(1.,abs(facing))/z;
+            key=k;
+            prism=pos+.35*local;
+            sweep=dot(local,axis)+.38*cs-.17;
+            mapped=pos+local+axis*(.32*sn-.46*(1.-cs));
+        }
     }
-    return result;
+    // Gaps reveal the reverse of the moving scene down a faceted throat.
+    // A radial inversion exchanges near and far, with the vanishing point
+    // moving forwards as the panels separate. No independent particles.
+    float a=atan(ray.y,ray.x+.000001);
+    float sector=16.*a/tau;
+    float fan=floor(sector);
+    float spoke=fract(sector)-.5;
+    float tunnel=log(.055+r)-1.6*force;
+    float edgeD=abs(spoke)*r;
+    float caustic=line(edgeD,.012)+.28*line(edgeD,.063);
+    float through=0.;
+    if(nearest>4.) {
+        through=1.;
+        key=hash(vec2(fan,uOrigin));
+        prism=ray;
+        vec2 reverse=spin(.27*force+key-.5)*ray*(.79+.28*key)/(.11+r*r);
+        mapped=mix(ray,reverse,smoothstep(.0,.34,force));
+    }
+    float spectrum=2.*atan(prism.y,prism.x+.000001)+uOrigin*tau+.78*t+key*1.73;
+    vec3 hue=.5+.5*cos(vec3(.0,2.094,4.189)+spectrum);
+    vec3 tint=mix(dye(spectrum),hue*hue,smoothstep(.001,.05,uSpread));
+    float rim=line(seam,1.72/uSize.y)+.26*line(seam,.011);
+    float shine=line(sweep,.016)+.22*line(sweep,.093);
+    float fresnel=sq(1.-side);
+    float streak=.18+.74*sq(.5+.5*cos(69.*a+key*17.));
+    float light=caustic*(.58+streak)+.064*streak+.41*line(r,.18);
+    light*=.61+.6*sq(.5+.5*sin(4.*tunnel+fan));
+    vec3 glass=(tint+.12)*(rim*(.68+1.8*fresnel)+shine*(.11+.48*fresnel)+.14*fresnel);
+    radiance=force*mix(glass,(tint+.045)*light,through);
+    transmission=mix(vec3(1.),(.09+2.1*tint)*mix(.72+.53*side,.38,through),min(1.,force*1.32));
+    return centre+spin(-tilt)*mapped;
 }
 
 // A single finite shell in logarithmic polar coordinates. Each turn ends at
@@ -675,8 +716,8 @@ vec3 nacre(vec2 p, float radius, out float relief) {
     return light;
 }
 
-// The same folded pearls as Matter, now centred on a fixed origin. Only
-// the gated vocal clock advances the folds; the rim never tracks stereo XY.
+// The folds breathe even without a reliable pitch; vocal motion deepens
+// their relief. The rim never tracks stereo XY.
 vec3 cantilena(vec2 p,float radius,out float relief) {
     float note=uLeadPitch-.5, voice=uLead, t=uPhraseTime;
     float bend=note+.21*uLeadSlope;
@@ -689,11 +730,11 @@ vec3 cantilena(vec2 p,float radius,out float relief) {
     // radius and thickness, even during a vocal pitch bend.
     for(int i=0;i<4;i++) {
         float k=float(i);
-        float phi=2.*a+1.25*k+.37*t+.85*bend;
+        float phi=2.*a+1.25*k+(.49+.12*k)*t+.85*bend+.49*sin(1.23*t+.94*k);
         float tide=sin(2.*phi+.42*sin(2.*a-.53*t)+.62*k);
         float node=cos(3.*phi+.72*tide-.24*t);
         float ridge=sin(5.*phi+1.7*tide+.47*t+uArticulation);
-        float shell=.55-.068*k+(.19+.09*voice)*sin(phi)+.078*tide+.039*node;
+        float shell=.55-.068*k+(.19+.09*voice+.049*sin(1.6*t+k))*sin(phi)+.078*tide+.039*node;
         shell+=.053*uLeadSlope*cos(2.*phi)+.012*uVibrato*sin(10.*phi-5.*t);
         float w=.036+.095*sq(.5+.5*tide)+.018*voice+.019*sq(node);
         float d=r-shell, edgeD=abs(d)-w, h=clamp(d/w,-1.,1.);
@@ -1079,6 +1120,9 @@ vec3 cathedral(vec2 uv) {
 // different depths. We can skip the old field entirely behind a closed plate.
 void main() {
     vec2 uv=spin(uRoll*(1.-uNacre))*((2.*FlutterFragCoord().xy-uSize)/uSize.y);
+    vec3 transmission=vec3(1.), radiance=vec3(0.);
+    if(uExpression>.5 && uAge>0. && uAge<2.08 && uFx>.001)
+        uv=inversion(uv,transmission,radiance);
     vec3 fieldMotion=vec3(0.);
     if(uTrails>.001) fieldMotion=response(uv)*uTrails;
     uv+=fieldMotion.xy*(1.-uNacre);
@@ -1135,7 +1179,7 @@ void main() {
         p=bend(p,satellite,.061*uVoid,.94*uVoid);
         p=bend(p,well,.095*uVoid+.032*gravity,.36*uVoid);
         p+=.019*dimension*sin(p.yx*6.+t);
-        if(uAge<2.55 && uChroma>.0001) {
+        if(uExpression<.5 && uAge<2.55 && uChroma>.0001) {
             // Displace the liquid itself, not just the colour on its surface.
             vec2 delta=uv-sourceOfInk(uOrigin);
             float front=1.3*(1.-exp(-2.35*uAge));
@@ -1191,9 +1235,8 @@ void main() {
     c+=cut.z*(edge()+.17)*(.26+uShatter);
     float spray=(.12+1.19*uChroma+.84*event(2.))*uFx;
     spray*=1.-uNacre;
-    if(uAge<2.55 && spray>.001) {
+    if(uExpression<.5 && uAge<2.55 && spray>.001) {
         c=ejecta(c,uv,uAge,uOrigin,spray);
-        if(uExpression>.5) c=pearls(c,uv,uAge,uOrigin,spray);
     }
     float glint=event(6.)*uRelease;
     c+=edge()*glint*(.07+.23*exp(-2.1*r*r))*(1.-uNacre);
@@ -1214,7 +1257,7 @@ void main() {
     float gain=uIntensity*(.98+.41*uEnergy+.06*uBeat+.08*uDrive)*contrast;
     gain*=1.+uExpression*(1.-uNacre)*(.38*uMotion-.15);
     gain=mix(gain,uIntensity*(1.28+.32*uLead),uNacre);
-    c*=gain/(1.+.23*r*r);
+    c=(c*transmission+radiance)*gain/(1.+.23*r*r);
     c=1.-exp(-max(c,vec3(0.)));
     fragColor=vec4(pow(c,vec3(.80)),1.);
 }
