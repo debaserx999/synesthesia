@@ -1,5 +1,6 @@
 // Run with dart tool/test_melody.dart. No capture or display required.
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import '../lib/src/audio.dart';
 import '../lib/src/melody.dart';
@@ -28,6 +29,7 @@ void handoff() {
   }
   check((m.pitch - low.pitch).abs() < .001, 'brighter harmonic took over');
   check(m.confidence < .4, 'steady chord became a strong melody');
+  check(m.vocal < .1, 'steady harmonics became vocal');
   hold(m, [upper], 5);
   hold(m, [], 1);
   const back = Voice(id: 4, pitch: .361, pan: -.71, level: .65);
@@ -69,6 +71,7 @@ void phrasing() {
     }
     hold(m, [v], 11);
   }
+  check(m.vocal == 0, 'stepped sine became vocal');
   check(m.confidence > .72 && m.vibrato == 0, 'lost stepped line');
 }
 
@@ -112,6 +115,7 @@ void modulation() {
     check(m.vibrato == 0, 'jitter or slow bend became vibrato');
     run(.32, 5);
     check(m.vibrato > .48 && m.confidence > .8, 'missed vibrato at $dt');
+    check(m.vocal == 0, 'sine vibrato became vocal');
     check(m.articulation < .01, 'retrigger on vibrato');
     m.reset();
     check(
@@ -184,17 +188,65 @@ void percussion() {
       analyzer.add(sample, sample);
     }
     m.step(1024 / 48000, AudioFrame(space: analyzer.take()));
+    check(m.vocal < .1, 'kick and hats became vocal');
     check(m.confidence < .25 && m.vibrato == 0, 'kick and hats became melody');
   }
 }
 
+// Same notes, vibrato and phrasing; only the vowel envelope changes.
+void vocals() {
+  for (final vowel in [false, true]) {
+    final m = Melody();
+    final analyzer = AudioAnalyzer();
+    final pcm = ByteData(4096);
+    double phase = 0, peak = 0;
+    for (int hop = 0; hop < 150; hop++) {
+      for (int i = 0; i < 1024; i++) {
+        final t = (hop * 1024 + i) / 48000;
+        final note = [0, 3, 2, 5][hop ~/ 40] + .35 * math.sin(31 * t);
+        phase += 2 * math.pi * 220 * math.pow(2, note / 12) / 48000;
+        final colour = vowel ? .32 * math.sin(13 * t) : 0;
+        final sample =
+            (.17 + .06 * math.sin(9 * t)) *
+            (math.sin(phase) +
+                (.55 + colour) * math.sin(2 * phase) +
+                (.55 - colour) * math.sin(3 * phase));
+        for (final channel in const [0, 2]) {
+          pcm.setInt16(
+            4 * i + channel,
+            (sample * 32767).round(),
+            Endian.little,
+          );
+        }
+      }
+      analyzer.add(pcm.buffer.asUint8List());
+      m.step(1024 / 48000, analyzer.take());
+      peak = math.max(peak, m.vocal);
+      check(m.vocal >= 0 && m.vocal <= 1, 'invalid vocal score');
+      if (vowel && hop >= 65 && hop < 120) {
+        check(m.vocal > .45, 'lost vowel across notes at hop $hop');
+      }
+    }
+    check(vowel ? peak > .55 : peak < .3, 'vocal=$vowel, peak $peak');
+    if (vowel) {
+      hold(m, [], 1);
+      check(m.vocal > .3, 'one missing hop cut the phrase');
+      hold(m, [], 50);
+      check(m.vocal < .005, 'vocal survived silence');
+    }
+    m.reset();
+    check(m.vocal == 0, 'vocal survived reset');
+  }
+}
+
 void main() {
+  vocals();
   handoff();
   phrasing();
   glides();
   modulation();
   percussion();
   print(
-    'PASS: leader, harmonics, dropout, notes, glides, vibrato, percussion, silence, reset',
+    'PASS: leader, harmonics, dropout, notes, glides, vibrato, percussion, vocals, synth, silence, reset',
   );
 }

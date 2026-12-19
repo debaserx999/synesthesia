@@ -133,6 +133,7 @@ uniform float uVibrato;
 uniform float uArticulation;
 uniform float uMotion;
 uniform float uPreview;
+uniform float uPhraseTime;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -514,6 +515,7 @@ vec3 ejecta(vec3 under,vec2 p,float age,float seed,float gain) {
     float mask=1.-smoothstep(-.042,.032,body);
     float gloss=.46*line(body+.041,.018)+.97*line(gap,.009);
     float bead=0.;
+    if(uExpression<.5) {
     for(int i=0;i<3;++i) {
         float k=float(i), n=31.+k*37.;
         float cell=(a/tau+.5)*n+8.57*k;
@@ -526,6 +528,7 @@ vec3 ejecta(vec3 under,vec2 p,float age,float seed,float gain) {
         bead=max(bead,1.-smoothstep(.72,1.22,d));
         gloss+=.64*line(d-.75,.2)*(1.-smoothstep(-.6,.42,v.y/size));
     }
+    }
     float band=3.*a+swirl*1.8+gap*.82+seed*18.;
     vec3 ink=dye(band+.52*vein);
     vec3 hue=.5+.5*cos(vec3(0.,2.1,4.2)+band);
@@ -533,6 +536,49 @@ vec3 ejecta(vec3 under,vec2 p,float age,float seed,float gain) {
     float coverage=sat(gain*fade*max(mask,bead));
     vec3 paint=ink*(1.16+.77*vein+.55*bead+.24*cos(37.*gap+2.7*vein));
     return mix(under,paint,coverage)+(ink+.23)*gloss*fade*gain;
+}
+
+// Ballistic pigment. Project each droplet from camera space, resolving
+// overlaps by front depth. The near plane is never crossed. Stagger the
+// apices so some beads are receding while others are still approaching.
+vec3 pearls(vec3 under,vec2 p,float age,float seed,float gain) {
+    vec2 source=sourceOfInk(seed);
+    float nearest=10.;
+    vec3 result=under;
+    for(int i=0;i<48;i++) {
+        vec2 id=vec2(float(i)+.31,seed*13.);
+        float a=hash(id), b=hash(id+4.1), c=hash(id+7.8);
+        float t=sat((age-.28*a)/(1.53+.67*b));
+        if(t<=.0 || t>=1.) continue;
+        float rise=smoothstep(0.,.34+.17*c,t);
+        float fall=smoothstep(.34+.17*c,1.,t);
+        float z=mix(2.18,.38+.69*a,rise)+fall*3.8;
+        float theta=float(i)*2.39996+seed*6.+(.25+.61*c)*t;
+        vec2 axis=vec2(cos(theta),sin(theta));
+        vec2 drift=vec2(-axis.y,axis.x)*sin(t*pi)*.17*(b-.5);
+        vec2 pos=source*(1.-rise*.74)+axis*(.23+1.32*b)*sin(pi*t)+drift;
+        pos.y+=.53*t*(t-.44);
+        vec2 delta=p-pos/z;
+        float radius=(.013+.068*c*c)*(.32+.68*rise)/z;
+        float aa=1.65/uSize.y;
+        if(dot(delta,delta)>sq(radius+aa)) continue;
+        vec2 xy=delta/radius;
+        float h=sqrt(max(0.,1.-dot(xy,xy)));
+        float depth=z*(1.-h*radius);
+        if(depth>=nearest) continue;
+        nearest=depth;
+        vec3 normal=vec3(xy,h);
+        float spec=pow(sat(dot(normal,vec3(-.38,-.46,.802))),32.);
+        float caustic=pow(sat(dot(normal,vec3(.49,.58,.65))),7.);
+        float fresnel=pow(1.-h,3.);
+        vec3 paint=dye(theta+3.1*a);
+        vec3 spectrum=.5+.5*cos(vec3(0.,2.094,4.189)+seed*12.+a*6.);
+        paint=mix(paint,spectrum*spectrum,smoothstep(.2,.68,uSpread));
+        vec3 bead=paint*(.29+.93*h+1.75*caustic)+vec3(3.8*spec)+(.3+edge())*fresnel;
+        float cover=(1.-smoothstep(radius-aa,radius+aa,length(delta)))*smoothstep(0.,.11,t)*(1.-smoothstep(.68,1.,t));
+        result=mix(under,bead,sat(gain)*cover);
+    }
+    return result;
 }
 
 // A single finite shell in logarithmic polar coordinates. Each turn ends at
@@ -629,46 +675,43 @@ vec3 nacre(vec2 p, float radius, out float relief) {
     return light;
 }
 
-// One continuous fluted ribbon. Sample successive turns with an unwrapped
-// arc coordinate. The lips vanish at both ends, not at the atan seam.
-vec3 cantilena(vec2 p, float radius, out float relief) {
-    float note=uLeadPitch-.5;
-    float lift=.82*note+.18*uLeadSlope;
-    vec2 q=p/radius-vec2(.17*uLeadPan,-.08*lift);
-    q=spin(.39*uLeadPan-.51*lift)*q;
-    q.y/=1.+.38*lift;
-    float angle=atan(q.y,q.x+.000001)+pi;
-    float r=length(q);
-    float aa=2./(uSize.y*radius);
+// The same folded pearls as Matter, now centred on a fixed origin. Only
+// the gated vocal clock advances the folds; the rim never tracks stereo XY.
+vec3 cantilena(vec2 p,float radius,out float relief) {
+    float note=uLeadPitch-.5, voice=uLead, t=uPhraseTime;
+    float bend=note+.21*uLeadSlope;
+    vec2 q=p/radius;
+    float r=length(q), a=atan(q.y,q.x+.000001);
+    float pixel=2./(radius*uSize.y);
     vec3 light=vec3(0.);
     relief=0.;
-    for(int j=0;j<4;j++) {
-        float s=angle+float(j)*tau;
-        float fade=smoothstep(.0,2.6,s)*(1.-smoothstep(17.,24.,s));
-        float twist=2.65*s-.32*uSilk+2.7*lift+.62*sin(.73*s+uSeed*tau);
-        float curl=sin(twist);
-        float ac=sin(5.*s-.7*uTime+1.9*note);
-        float wave=.022*uVibrato*sin(19.*s-4.*uTime);
-        float stria=10.*s+1.22*curl+.44*ac+uArticulation*sin(3.*s);
-        float rho=1.04*exp(-s*(.143-.054*lift));
-        float core=rho*(1.+.125*curl+.075*ac+wave+.076*uLeadSlope*sin(1.44*s));
-        float width=max(aa,rho*fade*(.136+.196*sq(.5+.5*cos(twist))+.11*uLead+.045*ac));
-        float d=r-core, rim=abs(d)-width;
-        float t=clamp(d/width,-1.,1.);
-        float face=1.-smoothstep(-aa,aa,rim);
-        float flute=stria+t*(2.9+1.24*curl)+.63*sin(3.*t+twist);
-        float sheen=.5+.5*cos(flute);
-        float pearl=.5+.5*sin(4.*t+1.6*curl+.43*ac);
-        float silk=pow(.5+.5*cos(49.*t+5.*flute),6.)*smoothstep(10.,32.,width/aa);
-        float rimLight=line(rim,.86*aa+.002*rho)+.12*line(rim,5.*aa+.009*rho);
-        float ridge=line(d-width*.67*sin(.52*flute),.66*aa+.001);
-        vec3 dye0=mix(base(),edge(),.14+.75*pearl);
-        vec3 ivory=mix(edge(),vec3(1.),.31+.46*sheen);
-        float luster=.29+.78*uLead+.32*uArticulation+.07*uBass;
-        float glow=face*(.073+.24*sq(sheen)+.32*silk+.88*pow(sheen,12.)*pearl);
-        float spec=rimLight*(.24+.78*pearl)+ridge*.28+.48*face*pow(pearl*sheen,5.);
-        light+=fade*luster*(dye0*glow+ivory*spec+dye0*.065*line(rim,.07*rho+.012));
-        relief=max(relief,fade*face*(.34+.66*sheen));
+    // Closed, even angular harmonics: antipodal points have identical
+    // radius and thickness, even during a vocal pitch bend.
+    for(int i=0;i<4;i++) {
+        float k=float(i);
+        float phi=2.*a+1.25*k+.37*t+.85*bend;
+        float tide=sin(2.*phi+.42*sin(2.*a-.53*t)+.62*k);
+        float node=cos(3.*phi+.72*tide-.24*t);
+        float ridge=sin(5.*phi+1.7*tide+.47*t+uArticulation);
+        float shell=.55-.068*k+(.19+.09*voice)*sin(phi)+.078*tide+.039*node;
+        shell+=.053*uLeadSlope*cos(2.*phi)+.012*uVibrato*sin(10.*phi-5.*t);
+        float w=.036+.095*sq(.5+.5*tide)+.018*voice+.019*sq(node);
+        float d=r-shell, edgeD=abs(d)-w, h=clamp(d/w,-1.,1.);
+        float face=1.-smoothstep(-pixel,pixel,edgeD);
+        float phase=6.*phi+1.41*ridge+1.1*node+.71*tide;
+        float fold=phase+.87*sin(phase+.74*node)+h*(2.1+1.2*node)+.8*tide;
+        float streak=.5+.5*cos(fold), pearl=.5+.5*sin(2.*h+node+.55*sin(phase));
+        float aa=smoothstep(2.,17.,w/pixel);
+        float fibre=aa*pow(.5+.5*sin(34.*h+3.*sin(fold)+4.*a),5.);
+        float shine=pow(streak,8.)*(.09+.53*pearl)+.37*pow(pearl,10.);
+        float veil=.026+.09*sq(streak)+.16*fibre*(.24+pearl)+shine;
+        float glint=line(edgeD,.61*pixel+.0015)+.16*line(edgeD,3.*pixel+.007);
+        float thread=line(d-.62*w*sin(fold*.5+.6*t),pixel*.62+.001);
+        vec3 pigment=mix(base(),edge(),sq(.5+.5*cos(2.*a+node+.88*h+.6*t+uLeadPan)));
+        vec3 rim=mix(pigment,edge()+.17,.48+.33*(.5+.5*node));
+        float shineV=.62+.38*voice+.37*uArticulation+.22*cos(2.*phi-1.7*t);
+        light+=(1.-.14*k)*shineV*((pigment+.055)*face*veil+rim*(glint*(.26+.69*pearl)+.12*thread));
+        relief=max(relief,face*(.32+.68*streak));
     }
     return light;
 }
@@ -712,24 +755,44 @@ vec3 stroke(vec2 p,float slot,vec2 head,vec2 middle,vec2 tail,float slope,float 
     a+=vec2(-.46-.38*strength,.31*slope+.13*sin(angle))+.39*uThrust*a;
     b+=vec2(-.24,.16*cos(angle+3.*strength)+.11*uEcho)+.11*uThrust*b;
     c+=vec2(.036*uAirPan,-.11*slope);
-    if(length(p-c)>length(a-c)+length(b-c)+.25) return vec3(0.);
+    if(length(p-c)>length(a-c)+length(b-c)+.44) return vec3(0.);
+    float dance=uExpression*(1.-uNacre*.8);
+    float beat=slot*2.094+uSilk*2.8+uBow+.49*uRing;
+    float climb=sin(beat*.63+uEcho);
+    float stairs=dance*smoothstep(.04,.88,abs(slope)+.53*abs(uPluck)+.28*uThrust);
+    float curl=dance*(.052+.092*strength+.033*abs(uRing));
+    float incline=.25*climb-.21*slope;
+    a.y+=stairs*incline;
     float best=9., along=0.;
     vec2 start=a;
-    for(int i=1;i<=6;++i) {
-        float t=float(i)/6.;
+    int segments=uExpression>.5 ? 24 : 6;
+    for(int i=1;i<=24;++i) {
+        if(i>segments) break;
+        float t=float(i)/float(segments);
         vec2 end=mix(mix(a,b,t),mix(b,c,t),t);
         end.y+=t*(1.-t)*(.19*sin(angle+5.*t)+.34*uPluck);
+        if(dance>0.) {
+            float u=t*4.;
+            float stepT=.25*(floor(u)+smoothstep(.60,.92,fract(u)));
+            float phi=beat+tau*2.*t;
+            vec2 loop=vec2(cos(phi),sin(phi))*curl*(1.-.78*stairs);
+            end+=loop*(4.*t*(1.-t));
+            end.y=mix(end.y,mix(a.y,c.y,stepT),stairs);
+            end.x+=stairs*.12*(stepT-t);
+        }
         vec2 v=end-start;
         float f=sat(dot(p-start,v)/max(.000001,dot(v,v)));
         vec2 rel=p-start-f*v;
-        if(dot(rel,rel)<best) { best=dot(rel,rel); along=t+(f-1.)/6.; }
+        if(dot(rel,rel)<best) { best=dot(rel,rel); along=t+(f-1.)/float(segments); }
         start=end;
     }
     float brush=along*(1.-along)*4.;
     float d=sqrt(best), width=1.28/uSize.y+.004*strength*brush;
     float wet=brush*line(d,width)+.15*brush*line(d,width*5.);
     float filament=line(d-(.008+.021*strength)*brush,width*.57);
-    return (dye(angle+along*2.)+.17)*gain*(.08+2.05*strength)*(wet+.36*brush*filament);
+    float shimmer=dance*pow(.5+.5*cos(8.*pi*along-2.*beat),8.);
+    return (dye(angle+along*2.)+.17)*gain*(.08+.28*dance+2.05*strength)*
+           ((1.+shimmer)*wet+.36*brush*filament);
 }
 
 // Project independent depth strata along a stable vanishing point. Each
@@ -1015,10 +1078,10 @@ vec3 cathedral(vec2 uv) {
 // The fold travels along material coordinates, so the two sides open at
 // different depths. We can skip the old field entirely behind a closed plate.
 void main() {
-    vec2 uv=spin(uRoll)*((2.*FlutterFragCoord().xy-uSize)/uSize.y);
+    vec2 uv=spin(uRoll*(1.-uNacre))*((2.*FlutterFragCoord().xy-uSize)/uSize.y);
     vec3 fieldMotion=vec3(0.);
     if(uTrails>.001) fieldMotion=response(uv)*uTrails;
-    uv+=fieldMotion.xy*(1.-.94*uNacre);
+    uv+=fieldMotion.xy*(1.-uNacre);
     float wave=line(length(uv)-3.7*uKickAge,.24)*uKick;
     uv*=1.-(.047*wave+.029*uAccent)*(1.-uNacre);
     // A front on the first plausible bass return; the confirmed event
@@ -1056,7 +1119,7 @@ void main() {
     float passage=smoothstep(.01,.21,uPass)*(1.-smoothstep(.32,.69,uAge));
     if(uExpression>.5) {
         passage=0.;
-        radius=.92+.49*(uLeadPitch-.5)+.12*uLeadSlope+.63*open;
+        radius=.87+.18*(uLeadPitch-.5)+.63*open;
         if (uNacre>.045 && r<2.25*radius) shell=cantilena(uv,radius,relief);
     } else if ((open<1. || passage>0.) && r<2.2*radius) shell=nacre(uv,radius,relief);
     float membrane=max(1.-smoothstep(.34,.91,open),passage)*(1.-smoothstep(.12,.93,uSpace)*(1.-uExpression));
@@ -1127,12 +1190,16 @@ void main() {
     }
     c+=cut.z*(edge()+.17)*(.26+uShatter);
     float spray=(.12+1.19*uChroma+.84*event(2.))*uFx;
-    if(uAge<2.55 && spray>.001) c=ejecta(c,uv,uAge,uOrigin,spray);
+    spray*=1.-uNacre;
+    if(uAge<2.55 && spray>.001) {
+        c=ejecta(c,uv,uAge,uOrigin,spray);
+        if(uExpression>.5) c=pearls(c,uv,uAge,uOrigin,spray);
+    }
     float glint=event(6.)*uRelease;
-    c+=edge()*glint*(.07+.23*exp(-2.1*r*r));
+    c+=edge()*glint*(.07+.23*exp(-2.1*r*r))*(1.-uNacre);
     // Reflections stay on the existing material; in empty space waves light
     // the stereo dust instead. No overlaid fireworks or frozen snapshots.
-    float hit=(fieldMotion.z+.75*wave)*(1.-.91*uNacre);
+    float hit=(fieldMotion.z+.75*wave)*(1.-uNacre);
     c+=hit*(.92*c+.48*edge()*sqrt(max(c,vec3(0.))));
     if(uDetails>.001) c+=(1.-.86*solid)*uDetails*sky(uv)*(1.+2.4*hit);
     if(uTrails>.001) {
@@ -1141,11 +1208,12 @@ void main() {
                 +stroke(uv,2.,vec2(uPan2,uPitch2),vec2(uMidPan2,uMidPitch2),vec2(uTailPan2,uTail2),uSlope2,uGain2);
         c+=(1.-.93*solid)*(1.-.79*uNacre)*uTrails*ink*(.66+relief+.61*hit);
     }
-    float negative=event(5.)*uRelease*uDynamic;
+    float negative=event(5.)*uRelease*uDynamic*(1.-uNacre);
     c=mix(c,vec3(dot(c,vec3(.299,.587,.114)))*1.4,negative);
     float contrast=1.-.47*uTension*uTension+.53*uRelease+.21*uAccent;
     float gain=uIntensity*(.98+.41*uEnergy+.06*uBeat+.08*uDrive)*contrast;
     gain*=1.+uExpression*(1.-uNacre)*(.38*uMotion-.15);
+    gain=mix(gain,uIntensity*(1.28+.32*uLead),uNacre);
     c*=gain/(1.+.23*r*r);
     c=1.-exp(-max(c,vec3(0.)));
     fragColor=vec4(pow(c,vec3(.80)),1.);

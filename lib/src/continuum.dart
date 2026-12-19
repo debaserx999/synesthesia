@@ -123,6 +123,8 @@ class Continuum {
   final melody = Melody();
   double _motion = 0, _lead = 0, _preview = 0;
   double _note = .5, _direction = 0, _pan = 0, _shimmer = 0, _foldHit = 0;
+  bool _singing = false;
+  double _vocal = 0, _phraseTime = 0;
   World? _previous;
   var stage = Stage();
   World world = World.filament;
@@ -170,6 +172,8 @@ class Continuum {
     melody.reset();
     _motion = _lead = _preview = _evidence = 0;
     _note = .5;
+    _singing = false;
+    _vocal = _phraseTime = 0;
     _direction = _pan = _shimmer = _foldHit = 0;
     _challenger = _previous = null;
     stage = Stage();
@@ -274,9 +278,7 @@ class Continuum {
       // should not make the same sculpture appear across every track.
       scores.add(
         .10 +
-            2.35 * _sat((_lead - .28) * 1.44) +
-            .54 * music.voice +
-            .23 * _tone -
+            _vocal * (1.62 + .84 * _lead + .34 * music.voice) -
             .97 * _motion -
             .29 * _air,
       );
@@ -391,7 +393,10 @@ class Continuum {
   // first hop. Let sustained timbre (not repeated attacks or a scene timer)
   // establish the palette. A build holds its colours until the release.
   void _followColour(double dt, Config c, bool impact) {
-    final proposal = _colour();
+    final proposal =
+        c.pipeline == Pipeline.expression && world == World.nacre && !_singing
+        ? (_auto == Palette.automatic ? Palette.pearl : _auto)
+        : _colour();
     if (_cold || c.dynamicColor && impact) {
       _auto = proposal;
       _colourEvidence = 0;
@@ -484,15 +489,29 @@ class Continuum {
       );
       _motion = _approach(_motion, pushNow, dt, pushNow > _motion ? .29 : 1.94);
       _lead = _approach(_lead, melody.confidence, dt, .38);
+      // In a mastered mix only a few partials survive the peak tracker.
+      // Require changing harmonic balance as well as melodic movement.
+      _singing =
+          a.level > Director.threshold &&
+          (_singing
+              ? melody.vocal > .048 && melody.vowelMotion > .065
+              : melody.vocal > .145 && melody.vowelMotion > .37 && _lead > .38);
+      _vocal = _approach(
+        _vocal,
+        _singing ? _sat(.38 + 1.85 * melody.vocal) : 0,
+        dt,
+        _singing ? .16 : .36,
+      );
+      _phraseTime += dt * _vocal * (.58 + .72 * _lead);
       // The tracker updates at FFT hops. A note handoff isn't a teleport:
       // integrate the shape on the frame clock, with a strict slew limit.
       double follow(double x, double y, double tau, double limit) =>
           x + (_approach(x, y, dt, tau) - x).clamp(-limit * dt, limit * dt);
-      _note = follow(_note, melody.pitch, .13, .74);
-      _direction = follow(_direction, melody.slope, .17, 2.1);
-      _pan = follow(_pan, melody.pan, .21, 1.6);
-      _shimmer = follow(_shimmer, melody.vibrato, .085, 4.3);
-      _foldHit = follow(_foldHit, melody.articulation, .072, 5.4);
+      _note = follow(_note, _singing ? melody.pitch : .5, .22, .48);
+      _direction = follow(_direction, _singing ? melody.slope : 0, .24, 1.3);
+      _pan = follow(_pan, _singing ? melody.pan : 0, .31, .85);
+      _shimmer = follow(_shimmer, _singing ? melody.vibrato : 0, .11, 3.3);
+      _foldHit = follow(_foldHit, _singing ? melody.articulation : 0, .14, 3.6);
       _preview = music.attack * c.dropFx;
     }
     _eventAge += dt;
@@ -735,12 +754,13 @@ class Continuum {
         _note,
         _direction,
         _pan,
-        _lead,
+        _vocal,
         _shimmer,
         _foldHit,
         _motion,
         _preview,
-      ] else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        _phraseTime,
+      ] else ...const <double>[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     ];
   }
 }

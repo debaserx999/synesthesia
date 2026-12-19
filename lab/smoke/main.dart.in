@@ -47,6 +47,7 @@ Future<void> main() async {
   );
   final a = Object(), b = Object();
   try {
+    if (engine.black) throw StateError('black on cold start');
     for (final mode in [
       Pipeline.matter,
       Pipeline.momentum,
@@ -80,13 +81,19 @@ Future<void> main() async {
     for (int i = 0; i < 70 && engine.image != null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    if (engine.opacity != 0 || engine.image != null)
-      throw StateError('idle fade');
+    if (engine.opacity != 0 || engine.image != null || !engine.black)
+      throw StateError('expected idle on opaque black');
     final last = engine.frames.value;
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    if (engine.frames.value != last) throw StateError('idle still rendering');
+    // Fade ends around 2.7 s; wallpaper should return ~7.3 s later.
+    await Future<void>.delayed(const Duration(seconds: 6));
+    if (engine.frames.value != last || !engine.black)
+      throw StateError('idle still rendering or black released early');
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    if (engine.frames.value != last + 1 || engine.black || engine.image != null)
+      throw StateError('expected a single wallpaper repaint');
     engine.detach(b);
-    if (engine.running || engine.image != null) throw StateError('shutdown');
+    if (engine.running || engine.image != null || engine.black)
+      throw StateError('shutdown');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     print('RUN_OK');
   } catch (e, st) {

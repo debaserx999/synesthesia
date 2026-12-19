@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
   m.height = 270;
   m.pixel_ratio = 1;
   FlutterEngineSendWindowMetricsEvent(e, &m);
-  for (int i = 0; i < 300 && !result; i++)
+  for (int i = 0; i < 380 && !result; i++)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   fprintf(stderr, "shutdown\n");
   FlutterEngineShutdown(e);

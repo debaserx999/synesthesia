@@ -23,14 +23,15 @@ class VisualEngine extends ChangeNotifier {
   AudioEngine? _capture;
   Future<void> _lifecycle = Future.value();
   int _generation = 0;
-  int _last = 0, _lastAudio = 0;
-  Timer? _timer;
+  int _last = 0, _lastAudio = 0, _lastSound = 0;
+  Timer? _timer, _wallpaperTimer;
   int? _request;
   ui.Image? image;
   String? _captureError, _renderError;
   String? get problem => _renderError ?? _captureError;
   World get world => _flow.world;
   double get opacity => _director.opacity;
+  bool get black => _director.black;
   bool get running => _views.isNotEmpty;
   Config config = defaults;
   double? previewIntensity, previewReactivity, previewDropFx;
@@ -76,7 +77,12 @@ class VisualEngine extends ChangeNotifier {
               frame,
             );
             _lastAudio = now;
-            if (frame.level > Director.threshold) _schedule();
+            if (frame.level > Director.threshold) {
+              _lastSound = now;
+              _wallpaperTimer?.cancel();
+              _wallpaperTimer = null;
+              _schedule();
+            }
           },
           (message) {
             if (ticket != _generation) return;
@@ -105,6 +111,8 @@ class VisualEngine extends ChangeNotifier {
     _clock.stop();
     _timer?.cancel();
     _timer = null;
+    _wallpaperTimer?.cancel();
+    _wallpaperTimer = null;
     if (_request case final id?)
       SchedulerBinding.instance.cancelFrameCallbackWithId(id);
     _request = null;
@@ -120,7 +128,7 @@ class VisualEngine extends ChangeNotifier {
     _flow = Continuum();
     _envelope = Envelope();
     _releaseImages();
-    _director.opacity = 0;
+    _director.reset();
     _captureError = _renderError = null;
     _audio = const AudioFrame();
     previewIntensity = previewReactivity = previewDropFx = null;
@@ -160,11 +168,25 @@ class VisualEngine extends ChangeNotifier {
       now - _lastAudio > 300000 ? const AudioFrame() : _audio,
       dt,
     );
-    _director.step(dt, audio);
+    final quiet = now - _lastSound;
+    _director.step(dt, audio, quietSeconds: quiet * .000001);
     if (_director.idle) {
       _releaseImages();
       _flow = Continuum();
       _envelope = Envelope();
+      if (black) {
+        // One repaint at the deadline, no scene ticks during the hold.
+        final remaining = Director.wallpaperDelay.inMicroseconds - quiet;
+        _wallpaperTimer = Timer(
+          Duration(milliseconds: (remaining + 999) ~/ 1000),
+          () {
+            _wallpaperTimer = null;
+            _director.reset();
+            frames.value++;
+            notifyListeners();
+          },
+        );
+      }
       frames.value++;
       notifyListeners();
       return; // Only a new non-silent audio frame wakes us.
@@ -233,7 +255,10 @@ class SharedFrame extends CustomPainter {
     final dest = Offset.zero & size;
     final frame = engine.image;
     if (frame == null || engine.opacity < 1) {
-      canvas.drawRect(dest, Paint()..color = const Color(0x80000000));
+      final backing = engine.black
+          ? const Color(0xff000000)
+          : const Color(0x80000000);
+      canvas.drawRect(dest, Paint()..color = backing);
     }
     if (frame == null) return;
     final src = _bounds(frame);

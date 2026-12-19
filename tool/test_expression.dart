@@ -34,11 +34,30 @@ void main() {
       space: SpatialFrame(
         voices: [
           Voice(id: 1, pitch: pitch, level: 1, slope: cos(i * .071) * .94),
+          if (i >= 120)
+            Voice(
+              id: 2,
+              pitch: pitch + .25,
+              level: .62 + .36 * sin(i * .2),
+              slope: cos(i * .071) * .94,
+            ),
+          if (i >= 120)
+            Voice(
+              id: 3,
+              pitch: pitch + 19.02 / 48,
+              level: .55 - .28 * sin(i * .2),
+              slope: cos(i * .071) * .94,
+            ),
         ],
       ),
     );
     tick(s, note, c);
     final v = s.uniforms(note, c);
+    if (i < 120)
+      check(
+        v[132] == 0 && s.world != World.nacre,
+        'pure sine opened vocal gate',
+      );
     check(
       (v[124] - previous[124]).abs() <= .741 * dt &&
           (v[125] - previous[125]).abs() <= 2.101 * dt,

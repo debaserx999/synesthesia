@@ -19,13 +19,33 @@ void main() {
     }
   }
 
-  check(d.idle, 'cold start');
+  check(d.idle && !d.black, 'cold start');
+  play(150, silence);
+  check(d.idle && !d.black, 'initial silence must not cover wallpaper');
   play(50, music);
   check(d.opacity == 1, 'fade in');
-  play(90, silence);
+  d.step(2, silence);
   check(d.opacity == 1, 'short pauses must not hide a scene');
-  play(60, silence);
-  check(d.idle && d.opacity == 0, 'fade to idle');
+  play(15, silence);
+  check(d.black && d.opacity > 0 && d.opacity < 1, 'fade over black');
+  d.step(.02, music);
+  check(d.black && d.opacity < 1, 'resume mid-fade without wallpaper');
+  play(50, music);
+  play(150, silence);
+  check(d.idle && d.black, 'stop rendering while holding black');
+  d.step(.02, silence, quietSeconds: 9.999);
+  check(d.idle && d.black, 'hold until ten seconds');
+  d.step(.02, music);
+  check(!d.idle && d.black && d.opacity > 0, 'resume over black');
+  play(50, music);
+  play(150, silence);
+  check(d.idle && d.black, 'new pause gets its own hold');
+  d.step(.02, silence, quietSeconds: 10);
+  check(d.idle && !d.black, 'wallpaper at ten seconds total');
+  play(50, music);
+  play(150, silence);
+  d.reset();
+  check(d.idle && !d.black, 'shutdown clears black immediately');
   play(8000, vocal);
   check(d.opacity == 1, 'vocal without bass');
   final env = Envelope();

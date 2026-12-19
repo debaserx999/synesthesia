@@ -55,11 +55,30 @@ class Envelope {
 
 /// Music-independent wallpaper visibility gate, shared by both engines.
 class Director {
-  double opacity = 0, _quiet = 4;
-  bool get idle => opacity == 0 && _quiet > 2;
+  static const wallpaperDelay = Duration(seconds: 10);
   static const threshold = .00016;
-  void step(double dt, AudioFrame a) {
-    _quiet = a.level > threshold ? 0 : _quiet + dt;
+  double opacity = 0, _quiet = wallpaperDelay.inSeconds.toDouble();
+  bool black = false;
+
+  // Idle means the scene can stop rendering, even during the black hold.
+  bool get idle => opacity == 0 && _quiet > 2;
+
+  void reset() {
+    _quiet = wallpaperDelay.inSeconds.toDouble();
+    opacity = 0;
+    black = false;
+  }
+
+  // The live engine measures silence independently of its capped frame dt.
+  void step(double dt, AudioFrame a, {double? quietSeconds}) {
+    _quiet = quietSeconds ?? (a.level > threshold ? 0 : _quiet + dt);
+    if (_quiet >= wallpaperDelay.inSeconds) return reset();
     opacity = (opacity + dt * (_quiet > 2 ? -1.4 : 2.4)).clamp(0.0, 1.0);
+    // Keep the opaque backing through a resumed fade-in, until hidden.
+    if (_quiet > 2) {
+      black = true;
+    } else if (opacity == 1) {
+      black = false;
+    }
   }
 }

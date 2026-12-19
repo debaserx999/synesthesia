@@ -32,6 +32,10 @@ class Melody {
   double _pending = 0, _gap = 0, _motion = 0;
   double _pitch = .5, _pan = 0, _slope = 0, _confidence = 0;
   double _vibrato = 0, _articulation = 0;
+  double _vocal = 0, _colour = 0;
+  // Semitones above the lead for harmonics 2–6.
+  static const _partials = [12.0, 19.02, 24.0, 27.86, 31.02];
+  final _balance = List<double?>.filled(_partials.length, null);
   double _centre = 0, _half = 0, _peak = 0;
   int _side = 0, _turns = 0;
 
@@ -45,12 +49,19 @@ class Melody {
   double get vibrato => _vibrato;
   double get articulation => _articulation;
 
+  /// Vocal likeness (0–1), not a singer/source identifier. A synth with
+  /// vowel-like changes of harmonic balance can give the same evidence.
+  double get vocal => _vocal;
+  double get vowelMotion => _colour;
+
   void reset() {
     _lead = _candidate = null;
     _harmonic = false;
     _pending = _gap = _motion = 0;
     _pitch = .5;
     _pan = _slope = _confidence = _vibrato = _articulation = 0;
+    _vocal = _colour = 0;
+    _balance.fillRange(0, _balance.length, null);
     _centre = _half = _peak = 0;
     _side = _turns = 0;
   }
@@ -114,6 +125,8 @@ class Melody {
     final v = _select(dt, a.space.voices);
     if (v == null) {
       _gap += dt;
+      _vocal *= math.exp(-dt / .18);
+      _colour *= math.exp(-dt / .25);
       _confidence *= math.exp(-dt / .32);
       _slope *= math.exp(-dt / .15);
       _vibrato *= math.exp(-dt / .16);
@@ -154,6 +167,40 @@ class Melody {
         (.22 + .78 * _register(v)) *
         _unit(v.level * 1.5);
     _confidence += (evidence - _confidence) * _gain(dt, .24);
+    _voicing(dt, a, v, changed, expression);
+  }
+
+  // Track relative partial strengths, not amplitude: a fixed oscillator bank
+  // can have both a syllabic volume envelope and a convincing pitch LFO.
+  // Compare only like harmonics, even when the top three change order.
+  void _voicing(double dt, AudioFrame a, Voice v, bool changed, double motion) {
+    if (changed) _balance.fillRange(0, _balance.length, null);
+    _colour *= math.exp(-dt / .32);
+    double support = 0;
+    for (final h in a.space.voices) {
+      if (h.level < .25 || (v.pan - h.pan).abs() > .3) continue;
+      final distance = _interval(h, v);
+      for (var i = 0; i < _partials.length; i++) {
+        if ((distance - _partials[i]).abs() > .42) continue;
+        support += _unit(h.level * 1.6);
+        final ratio = h.level / (v.level + h.level);
+        final mean = _balance[i] ?? ratio;
+        _balance[i] = mean + (ratio - mean) * _gain(dt, .22);
+        _colour = math.max(_colour, _unit(((ratio - mean).abs() - .035) / .10));
+        break;
+      }
+    }
+    final register = _unit((.73 - v.pitch) / .20);
+    final attack = math.max(a.kick, math.max(a.space.tick, a.flux));
+    final target =
+        register *
+        _unit(v.level * 1.6) *
+        _unit(support * .85) *
+        (.20 + .80 * motion) *
+        (.23 + .77 * _colour) *
+        (1 - .8 * _unit(attack)) *
+        (1 - .6 * a.pressure * a.foundation);
+    _vocal += (_unit(target) - _vocal) * _gain(dt, .18);
   }
 
   // Count alternating excursions about a local centre. Require several half
