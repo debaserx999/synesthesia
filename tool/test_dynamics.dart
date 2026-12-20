@@ -319,6 +319,31 @@ void rhythm() {
   );
 }
 
+void densePress(int fps) {
+  final s = Continuum();
+  for (int i = 0; i < fps * 13; i++) {
+    final a = AudioFrame(
+      level: .2,
+      bass: .82,
+      subBass: .78,
+      subLevel: .17,
+      energy: .9,
+      mids: .62,
+      high: .87,
+      pressure: 1,
+      period: .3,
+      density: .7,
+      kick: i % (fps * .3).round() == 0 ? 1 : 0,
+    );
+    s.ingest(1 / fps, a);
+    s.step(1 / fps, a, defaults);
+  }
+  check(
+    s.weights[World.monolith.index] > .9,
+    'dense press lost to flight at $fps',
+  );
+}
+
 void sceneStability(int fps, bool morph) {
   check(defaults.pipeline == Pipeline.dynamics, 'wrong desktop engine');
   final c = options(
@@ -385,6 +410,7 @@ void main() {
   }
   for (final fps in [30, 60]) returns(fps);
   for (final fps in [30, 60]) {
+    densePress(fps);
     lighting(fps);
     prismReturn(fps);
     for (final morph in [true, false]) sceneStability(fps, morph);

@@ -310,7 +310,11 @@ class Continuum {
         _sat(3.8 * _keyAttack) *
         _sat(1.25 - 1.7 * heavy) *
         _sat(2.3 - 5 * music.drive);
+    // Repeated, weighty blows can coexist with a fast top end. Don't count
+    // that speed both as flight and as a reason to suppress the press.
+    final hammer = press * _sat((heavy - .68) * 4) * _sat((.90 - runs) * 3);
     scores[World.monolith.index] +=
+        hammer +
         heavy * press * (1.17 - .84 * runs - .28 * _thrust) -
         .85 * (1 - press) -
         .46 * runs;
