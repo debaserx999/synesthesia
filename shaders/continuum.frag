@@ -152,6 +152,10 @@ uniform float uKey;
 uniform float uKeyEcho;
 uniform float uKeyAttack;
 uniform float uFaultAccent;
+uniform float uPetalLow;
+uniform float uPetalNote;
+uniform float uPetalBow;
+uniform float uPetalAir;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -478,7 +482,12 @@ vec3 corona(vec2 p,float t) {
 vec4 fabric(vec2 uv,float film,float phase) {
     float ink=uChroma/max(.0001,film);
     float t=uSilk;
+    float silk=uDynamics*(1.-ink);
     vec2 p=uv*.5;
+    // Lift in screen space before twisting the cloth. A key raises a broad
+    // arch even where the local tangent has folded back on itself.
+    float arch=.5+.5*cos(3.8*p.x-.71*t+phase);
+    p.y+=silk*uKeyAttack*(.039+.088*arch);
     vec2 centre=vec2(.31*sin(.53*t+phase-1.2),.087*cos(.91*t+phase));
     vec2 v=p-centre;
     float torque=1.76+.89*sin(.54*t+phase+.29*uBreath)+.084*uBass;
@@ -488,16 +497,15 @@ vec4 fabric(vec2 uv,float film,float phase) {
     // Delayed quadrature of a driven spring: an onset sends a small wave
     // along the fabric rather than moving all of the strands at once.
     float arc=4.8*p.x+.47*sin(.83*t+2.*p.y);
-    p.y+=(1.-ink)*(.046*(uRipple*cos(arc)+uWave*sin(arc))
+    p.y+=(1.-ink)*(1.-.74*silk)*(.046*(uRipple*cos(arc)+uWave*sin(arc))
         +.057*(uPluck*sin(arc)+uRing*cos(arc))+.036*uBow*sin(2.5*arc));
     // Two points on the pitch contour drive opposite ends of the ribbon.
     // The leading bend changes sign with the note, not with loudness.
-    float silk=uDynamics*(1.-ink);
     float gesture=uKey-uKeyEcho;
     float bendPhase=arc+.48*sin(t*.51)+.63*uKeyEcho;
-    p.y+=silk*(.112*uKey*cos(bendPhase)+.093*gesture*sin(bendPhase)
-        +.058*uKeyAttack*sin(1.85*bendPhase-1.8*uKey));
-    p.x+=silk*.047*gesture*cos(2.*bendPhase+3.*p.y);
+    p.y+=silk*(.109*uKey*cos(bendPhase)+.058*gesture*sin(bendPhase)
+        +.047*sin(.83*arc-1.23*t+.61*uKeyEcho));
+    p.x+=silk*.029*gesture*cos(1.4*bendPhase+3.*p.y);
     p=bend(p,-centre.yx+vec2(.19,-.17),0.,-ink*(3.3+.95*cos(.56*t)));
     p=bend(p,vec2(-.35,.27*cos(t*.58)),0.,ink*(3.8+.46*sin(.69*t)));
     float amount=ink*.146;
@@ -514,11 +522,12 @@ vec4 fabric(vec2 uv,float film,float phase) {
         float k=float(i);
         float x=p.x;
         float turn=3.5*x-.58*t+.32*phase+1.38*k;
-        turn+=silk*(.53*uKeyEcho+.38*uKeyAttack*sin(arc+k));
+        turn+=silk*(.48*uKeyEcho+.17*sin(arc-.83*t+k));
         float sweep=sin(2.7*x+.48*t+phase*.43-k);
         float cant=sin(turn+.76*sweep);
         float twist=sin(5.6*x-t+.4*k+phase);
         float axis=(.1+.017*uBass)*sweep+.067*twist+.062*sin(3.8*x+k*2.1+.34*t)+.024*k;
+        axis+=silk*.046*uKeyAttack*sin(bendPhase-.82*k);
         float fan=.5+.5*cos(2.86*x+.67*t+.55*phase+.9*k);
         float radius=(.108+(.242+.076*uWidth)*fan)*sqrt(.0025+cant*cant);
         radius+=ink*(.128+.09*sin(2.3*x+2.65*k+.65*t));
@@ -725,7 +734,8 @@ vec3 nacre(vec2 p, float radius, out float relief) {
     // Bow and delayed response bend opposite sides of the same membrane.
     // Warp angle locally; neither the camera nor the whole shell rotates.
     float bridge=sin(2.*a+3.*r)*uPluck+cos(2.*a+3.*r)*uRing;
-    a+=.27*bridge+.19*(uBow-uEcho)*sin(3.*a-4.*r);
+    float sharedMotion=1.-.82*pearlMode;
+    a+=sharedMotion*(.27*bridge+.19*(uBow-uEcho)*sin(3.*a-4.*r));
     a=mod(a,tau);
     float pixel=2./(uSize.y*radius);
     float breath=sin(uBreath*.88+uSeed*3.);
@@ -736,23 +746,29 @@ vec3 nacre(vec2 p, float radius, out float relief) {
         float arc=a+float(i)*tau;
         float s=arc-1.37;
         float layer=float(i);
+        // Rock each closed orbit about a different axis, never rotate the
+        // whole shell. Only periodic terms depend on the polar angle.
+        float jump=i==0 ? uPetalLow : (i==1 ? uPetalNote : (i==2 ? uPetalBow : uPetalAir));
+        float beat=(.61+.23*layer)*uPhraseTime+layer*2.39;
+        float dance=pearlMode*(.38*sin(beat)+1.18*jump);
         float rho=.78*exp(-pitch*s);
         float lift=uRipple*cos(2.6*s)+uWave*sin(2.6*s);
         float gate=smoothstep(0.,1.84,s)*(1.-smoothstep(15.,22.,s));
         float bend=sin(s*1.8-.64*uSilk)+.63*sin(.9*s+.41*uTime+uSeed*tau);
         float phase=(9.+floor(4.*uSeed))*s+.95*bend+.55*sin(2.2*s+.47*uTime)+.66*uSlide;
-        float node=sin(3.*a+.39*uBreath+layer*1.35);
+        float node=sin(3.*a+.39*uBreath+layer*1.35+.83*dance);
         float tide=cos(5.*a-.31*uSilk+.63*node+layer*.48);
         float stringWave=uBow*sin(2.*s+.9*lift)+uEcho*cos(3.*s-1.7*bend);
         float voice=uSlide*cos(2.*a+.7*layer)+uPan*sin(a)+.88*bridge;
         float ridge=sin(6.*a+.77*node+.72*layer+uMid);
-        float sway=sin(2.*a+uBreath*.63+layer*1.46);
+        float sway=sin(2.*a+uBreath*.63+layer*1.46-.74*dance);
         float bell=.57-.075*layer+.21*node+.065*tide+.075*ridge*uMid;
         float loop=.56+.245*sway+.102*sin(3.*a-.66*uSilk+.84*layer)+.032*tide;
         float wave=cos(4.*a+.65*layer)*uRipple+sin(4.*a+.65*layer)*uWave;
-        float ring=mix(bell,loop,knot)+.073*wave+.10*voice
-            +.136*(uBow*sin(3.*a+layer)+uEcho*cos(2.*a-1.3*layer));
-        ring-=pearlMode*.066*layer;
+        float ring=mix(bell,loop,knot)+sharedMotion*(.073*wave+.10*voice
+            +.136*(uBow*sin(3.*a+layer)+uEcho*cos(2.*a-1.3*layer)));
+        ring+=pearlMode*(.098*jump-.066*layer)+.115*dance*cos(a+2.39*layer);
+        ring=mix(ring,max(.064,ring),pearlMode);
         // Displace each section independently; the bounding axes stay fixed.
         float lobe=sin(phase+.82*uMid+lift)+.52*cos(2.*s-uBreath);
         float petal=.5+.5*cos(phase);
@@ -772,7 +788,7 @@ vec3 nacre(vec2 p, float radius, out float relief) {
         // integer winding, otherwise the folds race around during a morph.
         float carrier=(9.+floor(4.*uSeed))*s;
         phase=carrier+mix(phase-carrier,2.*ridge+1.2*sway+.71*tide,weld);
-        phase+=1.3*bridge+1.1*mix(stringWave,uBow*node+uEcho*tide,weld);
+        phase+=sharedMotion*(1.3*bridge+1.1*mix(stringWave,uBow*node+uEcho*tide,weld))+.93*dance;
         tilt=mix(tilt,node,weld);
         bend=mix(bend,tide,weld);
         crest=mix(crest,.5+.5*sway,weld);
@@ -795,7 +811,8 @@ vec3 nacre(vec2 p, float radius, out float relief) {
         vec3 pigment=dye(s+weld*(tide+layer)+.96*tilt+.88*q+.6*uTime);
         vec3 rim=mix(pigment,edge()+.17,.48+.33*crest);
         float spark=pow(pulse,6.)*(uBeat+.7*uFlux+1.2*abs(uSlide));
-        float lamp=.42+.43*crest+.67*sq(pulse)+1.26*spark+1.64*abs(bridge)*pearl;
+        float lamp=.42+.43*crest+.67*sq(pulse)+sharedMotion*(1.26*spark+1.64*abs(bridge)*pearl)
+            +pearlMode*(.14+1.46*abs(jump))*pearl;
         float depth=gate*mix(smoothstep(.035,.22,rho),.74,weld);
         light+=depth*lamp*((pigment+.055)*face*veil+rim*(glint*(.26+.69*pearl)+.12*thread));
         relief=max(relief,depth*face*(.32+.68*streak));
@@ -1218,15 +1235,17 @@ vec2 supernova(vec2 uv, out vec3 optics) {
     float r=length(uv);
     vec2 ray=uv*inversesqrt(.022+dot(uv,uv));
     float phi=uSeed*tau+.31*uDrift;
-    float load=uMass*(1.-.72*uNacre);
-    float pulse=uImpact*(1.-.84*uNacre);
+    float load=uMass*(1.-.72*uNacre-.48*uFilament);
+    float pulse=uImpact*(1.-.84*uNacre-.97*uFilament);
     float f=uFront;
     float thrust=uParallax*smoothstep(.01,.39,f);
-    float surge=uNova*(.51+.49*thrust);
+    // Let the drop illuminate silk before pulling on its geometry. A full
+    // camera lunge here would undo the spring on a simultaneous piano note.
+    float surge=uNova*(.51+.49*thrust)*mix(1.,.26*smoothstep(0.,.46,f),uFilament);
     // An inward breath under tension. A sustained bass flattens the air
     // vertically; quick attacks strike across it without moving the centre.
     vec2 p=uv*vec2(1.-.115*load,1.+.21*load);
-    p*=1.+.15*uTension*(1.-uNacre)+.17*uVacuum-.082*pulse;
+    p*=1.+.15*uTension*(1.-uNacre)+.17*uVacuum*(1.-.65*uFilament)-.082*pulse;
     float billow=sin(3.7*uv.x+1.9*uv.y+uSilk)*cos(2.6*uv.y-.81*uSilk);
     p+=ray*(.047*load+.024*pulse)*billow;
     optics=vec3(0.);
@@ -1269,9 +1288,9 @@ vec3 refractLight(vec3 light, vec3 optics) {
     vec3 spectrum=.5+.5*cos(band+vec3(0.,-2.094,2.094));
     spectrum=.018+1.55*spectrum*spectrum*spectrum;
     float colour=uDynamic*smoothstep(.001,.035,uSpread);
-    float flare=sat(uNova*1.27)*colour;
+    float flare=sat(uNova*1.27)*colour*mix(1.,.54*smoothstep(0.,.31,uFront),uFilament);
     light=mix(light,energy*spectrum,flare);
-    light*=1.+uNova*(.21+.95*optics.y+.24*optics.z)+.12*uImpact;
+    light*=1.+uNova*(.21+.95*optics.y+.24*optics.z)*(1.-.58*uFilament)+.12*uImpact*(1.-.78*uFilament);
     return light*(1.-.78*uVacuum);
 }
 
@@ -1287,9 +1306,10 @@ void main() {
         uv=inversion(uv,transmission,radiance);
     vec3 fieldMotion=vec3(0.);
     if(uTrails>.001) fieldMotion=response(uv)*uTrails;
-    uv+=fieldMotion.xy*(1.-uNacre);
+    float impulseMix=1.-uNacre-.82*uDynamics*uFilament;
+    uv+=fieldMotion.xy*impulseMix;
     float wave=line(length(uv)-3.7*uKickAge,.24)*uKick;
-    uv*=1.-(.047*wave+.029*uAccent)*(1.-uNacre);
+    uv*=1.-(.047*wave+.029*uAccent)*impulseMix;
     // A front on the first plausible bass return; the confirmed event
     // continues the motion, never restarts this wave or spends a second drop.
     if(uExpression>.5) {

@@ -6,6 +6,75 @@ double _unit(double x) => x.clamp(0.0, 1.0);
 double _ease(double x, double y, double dt, double tau) =>
     y + (x - y) * exp(-dt / tau);
 
+// Exact critically damped motion for a held target. A fresh note changes
+// acceleration, never position or velocity, even partway through a rebound.
+class _Spring {
+  _Spring(this.tau);
+  final double tau;
+  double value = 0, _velocity = 0;
+
+  void follow(double dt, double target) {
+    final offset = value - target;
+    final drift = (_velocity + offset / tau) * dt;
+    final decay = exp(-dt / tau);
+    value = target + (offset + drift) * decay;
+    _velocity = (_velocity - drift / tau) * decay;
+  }
+}
+
+// Render-clock motion only. Never feed these lags back into scene selection
+// or the light triggers: a bright transient may arrive before the silk lifts.
+class FabricMotion {
+  final _bend = _Spring(.051), _lift = _Spring(.068);
+  double _echo = 0;
+  double _rate = .36;
+
+  void step(double dt, double pitch, double attack) {
+    _bend.follow(dt, pitch);
+    _echo = _ease(_echo, _bend.value, dt, .21);
+    _lift.follow(dt, attack);
+  }
+
+  // Blend speeds, not elapsed time, on a morph to or from the fabric.
+  double rate(double dt, double raw, double weight) {
+    _rate = _ease(_rate, .29 + .77 * min(1.8, raw), dt, .27);
+    return raw + weight * (_rate - raw);
+  }
+
+  List<double> packet(double response) => [
+    _bend.value * response,
+    _echo * response,
+    _lift.value * response,
+  ];
+}
+
+// Outside in: low end, melodic attack, bow direction, treble. Different
+// masses let a chord unfold in stages rather than scaling the entire shell.
+class PetalMotion {
+  final _low = _Spring(.125), _note = _Spring(.058);
+  final _bow = _Spring(.093), _air = _Spring(.043);
+  double _bassFloor = 0, _highFloor = 0, _tick = 0;
+
+  void receive(double tick) => _tick = max(_tick, tick);
+
+  void step(double dt, AudioFrame a, double strike, double slope) {
+    _bassFloor = _ease(_bassFloor, a.foundation, dt, .48);
+    _highFloor = _ease(_highFloor, a.high, dt, .33);
+    _low.follow(
+      dt,
+      (2.5 * (a.foundation - _bassFloor) + .58 * a.beat).clamp(-.5, 1.0),
+    );
+    _note.follow(dt, strike);
+    _bow.follow(dt, slope);
+    _air.follow(dt, (2.7 * (a.high - _highFloor) + _tick).clamp(-.5, 1.0));
+    _tick *= exp(-dt / .083);
+  }
+
+  List<double> packet(double response) => [
+    for (final spring in [_low, _note, _bow, _air]) spring.value * response,
+  ];
+}
+
 // No free-running strobe. Only a fresh attack can start a front. Discard
 // intervening attacks rather than replaying them after the cooldown.
 class _LightFront {
