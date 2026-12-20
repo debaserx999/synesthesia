@@ -1,14 +1,20 @@
 @Plugin()
 library;
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:denial_flutter_sdk/controls.dart';
 import 'package:denial_flutter_sdk/dashboard.dart';
 import 'package:denial_flutter_sdk/localization.dart'
     show DenialLocalizationScope;
 import 'package:denial_flutter_sdk/plugin_settings.dart';
+import 'package:denial_flutter_sdk/popups.dart';
+import 'package:denial_flutter_sdk/settings.dart' show shellSettingsProvider;
 import 'package:denial_flutter_sdk/surfaces.dart';
 import 'package:denial_flutter_sdk/theme.dart';
 import 'package:denial_sdk/composition.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -151,40 +157,98 @@ final class SynesthesiaWallpaper implements ShellSurface {
   Widget build(BuildContext context, {required ShellSurfaceContext surface}) {
     // Denial caches placement across unrelated settings updates. Observe the
     // plugin options independently, even while no wallpaper is being painted.
-    return Consumer(
-      builder: (context, ref, _) {
-        if (!_enabled.watch(ref)) return const SizedBox.shrink();
-        return _Wall((
-          pipeline: defaults.pipeline,
-          enabledMask: _mask(ref),
-          mode: _named(Mode.values, _mode.watch(ref)),
-          pinned: _named(World.values, _pinned.watch(ref)),
-          width: switch (_width.watch(ref)) {
-            '960' => 960,
-            '1920' => 1920,
-            '2560' => 2560,
-            _ => 1280,
-          },
-          fps: _fps.watch(ref) == '30' ? 30 : 60,
-          intensity: _strength.watch(ref) / 100,
-          reactivity: _reactivity.watch(ref) / 100,
-          dropFx: _dropFx.watch(ref) / 100,
-          speed: _speed.watch(ref) / 100,
-          flightFx: _flightFx.watch(ref) / 100,
-          roll: _roll.watch(ref) / 100,
-          details: _details.watch(ref) / 100,
-          facets: _facets.watch(ref) / 100,
-          texture: _texture.watch(ref) / 100,
-          neon: _neon.watch(ref) / 100,
-          flicker: _flicker.watch(ref) / 100,
-          trails: _trails.watch(ref) / 100,
-          palette: _named(Palette.values, _palette.watch(ref)),
-          morph: _morph.watch(ref),
-          dynamicColor: _dynamicColor.watch(ref),
-        ));
-      },
+    return _DesktopSurfacePresence(
+      child: Consumer(
+        builder: (context, ref, _) {
+          if (!_enabled.watch(ref)) return const SizedBox.shrink();
+          return _Wall((
+            pipeline: defaults.pipeline,
+            enabledMask: _mask(ref),
+            mode: _named(Mode.values, _mode.watch(ref)),
+            pinned: _named(World.values, _pinned.watch(ref)),
+            width: switch (_width.watch(ref)) {
+              '960' => 960,
+              '1920' => 1920,
+              '2560' => 2560,
+              _ => 1280,
+            },
+            fps: _fps.watch(ref) == '30' ? 30 : 60,
+            intensity: _strength.watch(ref) / 100,
+            reactivity: _reactivity.watch(ref) / 100,
+            dropFx: _dropFx.watch(ref) / 100,
+            speed: _speed.watch(ref) / 100,
+            flightFx: _flightFx.watch(ref) / 100,
+            roll: _roll.watch(ref) / 100,
+            details: _details.watch(ref) / 100,
+            facets: _facets.watch(ref) / 100,
+            texture: _texture.watch(ref) / 100,
+            neon: _neon.watch(ref) / 100,
+            flicker: _flicker.watch(ref) / 100,
+            trails: _trails.watch(ref) / 100,
+            palette: _named(Palette.values, _palette.watch(ref)),
+            morph: _morph.watch(ref),
+            dynamicColor: _dynamicColor.watch(ref),
+          ));
+        },
+      ),
     );
   }
+}
+
+/// Tells the standalone layer-shell wallpaper that the desktop scene is
+/// painting its own [ShellSurface], so the two renderers never stack.
+class _DesktopSurfacePresence extends StatefulWidget {
+  const _DesktopSurfacePresence({required this.child});
+  final Widget child;
+  @override
+  State<_DesktopSurfacePresence> createState() =>
+      _DesktopSurfacePresenceState();
+}
+
+class _DesktopSurfacePresenceState extends State<_DesktopSurfacePresence> {
+  static int _next = 0;
+  String? _path;
+  Timer? _heartbeat;
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      final base = Platform.environment['XDG_RUNTIME_DIR'] ?? '/tmp';
+      final dir = Directory('$base/synesthesia-desktop');
+      dir.createSync(recursive: true);
+      _path = '${dir.path}/surface-$pid-${_next++}';
+      _beat();
+      _heartbeat = Timer.periodic(const Duration(seconds: 1), (_) => _beat());
+    } catch (_) {
+      _path = null;
+    }
+  }
+
+  void _beat() {
+    final path = _path;
+    if (path == null) return;
+    try {
+      File(path).writeAsStringSync('${DateTime.now().microsecondsSinceEpoch}');
+    } catch (_) {
+      // A missing heartbeat only makes the standalone renderer resume.
+    }
+  }
+
+  @override
+  void dispose() {
+    _heartbeat?.cancel();
+    final path = _path;
+    if (path != null) {
+      try {
+        File(path).deleteSync();
+      } catch (_) {}
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _Wall extends StatefulWidget {
@@ -442,6 +506,184 @@ final class SynesthesiaCard implements ShellDashboardCard {
   String get id => 'aura_synesthesia.dashboard';
   @override
   Widget build(BuildContext context) => const _Controls();
+}
+
+/// Mobile-shade tile. Denial 0.7.5 doesn't expose a long-press callback for
+/// plugin quick tiles, so watch the global pointer route for a hold on our
+/// own host tile and open the controls as a shell popup. The host's tap that
+/// follows the release is swallowed by [_tile].
+@Provides(ShellQuickTile)
+final class SynesthesiaTile implements ShellQuickTile {
+  const SynesthesiaTile();
+  @override
+  String get id => _SynesthesiaTileBridge.tileId;
+  @override
+  QuickTileState? watch(BuildContext context, WidgetRef ref) {
+    _tile.attach(ref);
+    final on = _enabled.watch(ref);
+    final mode = _named(Mode.values, _mode.watch(ref));
+    final ru = _ru(context);
+    return QuickTileState(
+      icon: Icons.graphic_eq_rounded,
+      title: 'Synesthesia',
+      subtitle: on
+          ? (_modes(ru)[mode.name] ?? mode.name)
+          : (ru ? 'Выкл.' : 'Off'),
+      active: on,
+    );
+  }
+
+  @override
+  void activate(WidgetRef ref) => _tile.toggle(ref);
+}
+
+class _SynesthesiaTileBridge {
+  static const String tileId = 'aura_synesthesia.quick_tile';
+  static const Key tileKey = ValueKey<String>(tileId);
+  static const Duration hold = Duration(milliseconds: 480);
+
+  WidgetRef? _ref;
+  bool _installed = false;
+  Timer? _timer;
+  Timer? _release;
+  int? _pointer;
+  Offset? _origin;
+  bool _fired = false;
+  bool _suppressTap = false;
+
+  void attach(WidgetRef ref) {
+    _ref = ref;
+    if (_installed) return;
+    _installed = true;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
+  void toggle(WidgetRef ref) {
+    if (_suppressTap) {
+      _suppressTap = false;
+      _release?.cancel();
+      return;
+    }
+    final settings = ref.read(shellSettingsProvider);
+    _enabled.save(ref, !_enabled.read(settings));
+  }
+
+  void _onPointer(PointerEvent event) {
+    final pointer = _pointer;
+    if (pointer == null) {
+      if (event is PointerDownEvent) _down(event);
+      return;
+    }
+    if (event.pointer != pointer) return;
+    if (_fired) {
+      if (event is PointerUpEvent || event is PointerCancelEvent) {
+        _pointer = null;
+        _origin = null;
+        _fired = false;
+        _release?.cancel();
+        _release = Timer(
+          const Duration(milliseconds: 300),
+          () => _suppressTap = false,
+        );
+      }
+      return;
+    }
+    if (event is PointerMoveEvent) {
+      if ((event.position - _origin!).distance > kTouchSlop) _cancel();
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _cancel();
+    }
+  }
+
+  void _down(PointerDownEvent event) {
+    if (event.kind == PointerDeviceKind.mouse &&
+        event.buttons != kPrimaryMouseButton) {
+      return;
+    }
+    final rect = _tileRect();
+    if (rect == null || !rect.contains(event.position)) return;
+    _pointer = event.pointer;
+    _origin = event.position;
+    _fired = false;
+    _timer?.cancel();
+    _timer = Timer(hold, _fire);
+  }
+
+  void _cancel() {
+    _timer?.cancel();
+    _timer = null;
+    _pointer = null;
+    _origin = null;
+    _fired = false;
+  }
+
+  void _fire() {
+    _timer = null;
+    _fired = true;
+    _suppressTap = true;
+    final ref = _ref;
+    if (ref == null || !ref.context.mounted) return;
+    ref
+        .read(shellPopupControllerProvider.notifier)
+        .show(
+          keyName: 'aura_synesthesia.quick_settings',
+          debugLabel: 'Synesthesia settings',
+          builder: (_, _) => const _SettingsPopup(),
+        );
+  }
+
+  Rect? _tileRect() {
+    final root = WidgetsBinding.instance.rootElement;
+    if (root == null) return null;
+    final element = _findByKey(root, tileKey);
+    final render = element?.renderObject;
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    return render.localToGlobal(Offset.zero) & render.size;
+  }
+
+  Element? _findByKey(Element root, Key key) {
+    if (root.widget.key == key) return root;
+    Element? found;
+    root.visitChildren((child) {
+      found ??= _findByKey(child, key);
+    });
+    return found;
+  }
+}
+
+final _tile = _SynesthesiaTileBridge();
+
+class _SettingsPopup extends StatelessWidget {
+  const _SettingsPopup();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.shellTheme;
+    return SafeArea(
+      minimum: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 420,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.cardColor(context.shellColors.surfaceContainerLow),
+              borderRadius: theme.borderRadius(20),
+              border: Border.all(color: context.shellColors.hairlineSoft),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: const _Controls(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Controls extends ConsumerWidget {

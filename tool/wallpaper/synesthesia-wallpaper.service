@@ -1,0 +1,13 @@
+[Unit]
+Description=Synesthesia live wallpaper
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/synesthesia-wallpaper-run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=denial-session.target

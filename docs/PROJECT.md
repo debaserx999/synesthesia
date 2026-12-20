@@ -21,6 +21,15 @@
 4. `lib/src/continuum.dart` — раздельные часы анализа и движения, выбор, веса, палитра, события и `uniforms()`. В 0.5 порядок 122 чисел соответствует `shaders/continuum.frag`, включая первые два значения размера. Изменять синхронно с тестами и стендом.
 5. `lib/src/engine.dart` — один `ui.Image` на все `SharedFrame`, ограничение FPS, жизненный цикл захвата. Не умножать тяжёлые проходы на число выходов. Диагностика без подключения к рабочему столу: [lab](../lab/README.md).
 
+## Mobile shell (Denial 0.7.5)
+
+- В mobile shell домашний фон — отдельная `wlr-layer-shell` поверхность, плагинные `ShellSurface` там не рисуются. Desktop по-прежнему использует `ShellSurface`.
+- `lib/aura_synesthesia.dart`: `ShellQuickTile` `SynesthesiaTile` с id `aura_synesthesia.quick_tile` (плитка шторки; короткое нажатие переключает `enabled`, долгое открывает popup с `_Controls`). У `ShellQuickTile` в 0.7.5 нет long-press callback, поэтому `_SynesthesiaTileBridge` слушает глобальный `PointerRouter` и ищет `ValueKey(tileId)` в дереве; после удержания следующий tap подавляется.
+- `tool/wallpaper/client.cpp` — нативный Wayland/EGL/GLES3 клиент слоя background; `tool/wallpaper_feed.dart` — Dart-лента, которая читает `aura_synesthesia.*` из живого `/run/user/<uid>/denial/settings.json` и отдаёт строки `F`/`B`/`D` (размер + 149 float-униформ + прозрачности).
+- `tool/wallpaper/install.sh` собирает клиент на устройстве и ставит systemd user service `synesthesia-wallpaper.service` (`WantedBy=denial-session.target`), обёртка `run-client.sh` ждёт Wayland-сокет. `uninstall.sh` убирает установленное.
+- В Denial Dart SDK отсутствует `gen_kernel_aot.dart.snapshot`, поэтому AOT-сборка ленты недоступна; `synesthesia-feed.sh` запускает её через JIT `/usr/lib/denial/dart-sdk/bin/dart` (это штатный источник Dart для Denial).
+- Переключение `Desktop view` в mobile shell меняет `referenceShellPresentationProvider`; `ShellSurface` плагина появляется только в desktop-сцене. `_DesktopSurfacePresence` в `lib/aura_synesthesia.dart` раз в секунду обновляет heartbeat-файл в `$XDG_RUNTIME_DIR/synesthesia-desktop/`, а `tool/wallpaper_feed.dart` при свежем маркере (моложе 3 с) выдаёт `D` и останавливает ленту. Поэтому layer-shell клиент не дублирует рендер в desktop-режиме и не тратит GPU; при возврате в mobile shell он автоматически возобновляется.
+
 ## 0.6 Expression · реализация и критерии проверки
 
 Ветка `feature/expression`: `lib/src/melody.dart` отслеживает лидера в аудиовремени, `Continuum` сглаживает позу в кадровом времени. Первые 122 значения пакета сохранены, за ними идут 10 дополнительных (`uExpression`…`uPreview`); для старых движков они нулевые. Новая форма — `cantilena()`; старая `nacre()` осталась для Matter и Momentum. Только в Expression раскрытие определяется весом десятого мира, а не наличием баса. `tool/test_expression.dart` и `tool/test_melody.dart` проверяют совместимость и музыкальную реакцию. Ниже — исходные критерии для сравнений.

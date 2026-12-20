@@ -4,7 +4,7 @@ version: 0.7.4
 publish_to: none
 environment:
   sdk: ^3.13.0
-  flutter: 3.47.5
+  flutter: 3.50.3
 dependencies:
   flutter:
     sdk: flutter
@@ -21,4 +21,5 @@ denial_plugin:
   provides:
     - contract: package:denial_flutter_sdk/surfaces.dart#ShellSurface
     - contract: package:denial_flutter_sdk/dashboard.dart#ShellDashboardCard
+    - contract: package:denial_flutter_sdk/dashboard.dart#ShellQuickTile
     - contract: package:denial_flutter_sdk/plugin_settings.dart#ShellSettingsPage

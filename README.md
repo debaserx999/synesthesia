@@ -1,6 +1,6 @@
 # Synesthesia 0.7.4 · Dynamics для Denial WM
 
-Процедурные аудиореактивные обои с управлением из Dashboard. Никаких видео или готовых моделей: изображение рисует GPU. Пакет `aura_synesthesia`, Denial 0.7.3 / Flutter 3.47.5.denial4, Linux x86-64.
+Процедурные аудиореактивные обои с управлением из Dashboard и mobile shell. Никаких видео или готовых моделей: изображение рисует GPU. Пакет `aura_synesthesia`, Denial 0.7.5 / Flutter 3.50.3.denial1, Linux x86-64 и aarch64 (ARM64).
 
 Для разработки: [идеи и планы](docs/IDEAS.md) · [карта проекта](docs/PROJECT.md) · [автономный рендер и проверки без переключения Denial](lab/README.md). Теги `v0.1.0`–`v0.5.0` восстановлены из шести релизных ZIP, а не из истории отдельных правок.
 
@@ -108,6 +108,22 @@ denialctl --json ui status
 ```
 
 При первой сборке может потребоваться доступ к зависимостям Pub. Не перемещай папку, пока она выбрана. После успешного переключения ожидается `plugin_healthy: true`. При чистой установке эффект выключен. В Dashboard прокрути карточки до **Synesthesia** и нажми на заголовок с переключателем.
+
+## Mobile shell: плитка и живые обои
+
+В Denial 0.7.5 домашний экран mobile shell не рисует плагинные `ShellSurface`: фоном служит отдельная поверхность `wlr-layer-shell`. Плагин добавляет в шторку плитку **Synesthesia**: короткое нажатие включает и выключает эффект, долгое открывает настройки (те же, что в Dashboard). Denial 0.7.5 не передаёт плагинам long-press у быстрых плиток, поэтому удержание определяется отдельно по общему потоку указателя. Ключи `aura_synesthesia.*` общие для desktop и mobile.
+
+Живой фон mobile shell рисует отдельный клиент из `tool/wallpaper/` тем же `shaders/continuum.frag`. После того как плагин выбран и применён, один раз запусти на устройстве:
+
+```sh
+bash tool/wallpaper/install.sh
+```
+
+Для сборки нужны `base-devel`, `wayland`, `mesa` и `pkgconf` (компилятор C++, `wayland-scanner`, заголовки EGL/GLES3). Скрипт собирает нативный клиент, устанавливает его, Dart-ленту и `synesthesia-wallpaper.service` в `~/.local` и `~/.config/systemd/user`, затем включает и запускает сервис. Сервис входит в `denial-session.target`, при входе ждёт появления Wayland-сокета и читает те же настройки `aura_synesthesia.*` из живого `settings.json`. Включи Synesthesia в плитке или в **Настройки Denial → Synesthesia**: без звука остаётся чёрный слой 50 %, со звуком появляется анимация, при выключении возвращаются обычные обои.
+
+В режиме **Desktop view** фон рисует `ShellSurface` плагина. Плагин оставляет heartbeat-файлы в `$XDG_RUNTIME_DIR/synesthesia-desktop`, а фоновая лента замечает их и на паузе отдаёт `D`: второй рендер не накладывается и не расходует GPU. При возврате в mobile shell сервис сам возобновляет живой фон.
+
+После изменений в Dart-части плагина или шейдере пересобери плагин (`denial-plugins apply`) и повтори `bash tool/wallpaper/install.sh`. Удалить фоновый сервис: `bash tool/wallpaper/uninstall.sh`.
 
 ## Управление
 
