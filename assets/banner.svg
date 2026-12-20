@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="Synesthesia — аудиореактивные обои для Denial WM">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#04050c"/>
+      <stop offset="0.55" stop-color="#0b0818"/>
+      <stop offset="1" stop-color="#160a21"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="18%" cy="30%" r="55%">
+      <stop offset="0" stop-color="#7c5cff" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#7c5cff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="86%" cy="72%" r="52%">
+      <stop offset="0" stop-color="#3eefff" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#3eefff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow3" cx="52%" cy="108%" r="60%">
+      <stop offset="0" stop-color="#ff507a" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#ff507a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3eefff"/>
+      <stop offset="0.4" stop-color="#a58bff"/>
+      <stop offset="0.68" stop-color="#ff7aa8"/>
+      <stop offset="1" stop-color="#ffcf7a"/>
+    </linearGradient>
+    <linearGradient id="line2" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7aa8"/>
+      <stop offset="0.5" stop-color="#a58bff"/>
+      <stop offset="1" stop-color="#3eefff"/>
+    </linearGradient>
+    <filter id="blur" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="glow" x="-10%" y="-20%" width="120%" height="140%">
+      <feGaussianBlur stdDeviation="2.2"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <rect width="1280" height="360" fill="url(#glow1)"/>
+  <rect width="1280" height="360" fill="url(#glow2)"/>
+  <rect width="1280" height="360" fill="url(#glow3)"/>
+
+  <g fill="none" stroke="url(#line)" stroke-linecap="round">
+    <path d="M-40 250 C 180 90, 300 330, 520 205 S 820 60, 1040 190 S 1280 300, 1340 210" stroke-width="10" opacity="0.45" filter="url(#blur)"/>
+    <path d="M-40 305 C 160 190, 330 120, 560 255 S 870 350, 1080 215 S 1250 120, 1340 165" stroke-width="6" opacity="0.35" filter="url(#blur)"/>
+    <path d="M-40 90 C 230 170, 350 30, 600 95 S 960 240, 1340 70" stroke-width="3" opacity="0.3" filter="url(#blur)"/>
+  </g>
+
+  <g fill="none" stroke="url(#line)" stroke-linecap="round">
+    <path d="M-40 250 C 180 90, 300 330, 520 205 S 820 60, 1040 190 S 1280 300, 1340 210" stroke-width="2.2" opacity="0.9"/>
+    <path d="M-30 264 C 190 110, 310 336, 530 216 S 825 76, 1045 200 S 1280 310, 1340 222" stroke-width="1.3" opacity="0.6"/>
+    <path d="M-50 236 C 170 70, 290 322, 510 194 S 815 46, 1035 180 S 1280 290, 1340 198" stroke-width="1.3" opacity="0.55"/>
+    <path d="M-40 305 C 160 190, 330 120, 560 255 S 870 350, 1080 215 S 1250 120, 1340 165" stroke-width="1.8" opacity="0.65"/>
+    <path d="M-40 318 C 160 206, 330 136, 560 268 S 870 360, 1080 228 S 1250 136, 1340 180" stroke-width="1" opacity="0.4"/>
+    <path d="M-40 90 C 230 170, 350 30, 600 95 S 960 240, 1340 70" stroke-width="1.6" opacity="0.5"/>
+    <path d="M-40 76 C 230 158, 350 16, 600 82 S 960 226, 1340 56" stroke-width="0.9" opacity="0.35"/>
+  </g>
+
+  <g fill="none" stroke="url(#line2)" stroke-linecap="round" opacity="0.55" filter="url(#glow)">
+    <path d="M-40 250 C 180 90, 300 330, 520 205 S 820 60, 1040 190 S 1280 300, 1340 210" stroke-width="6"/>
+  </g>
+
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" opacity="0.55">
+    <path d="M180 240 C 260 210, 310 250, 370 238" stroke-width="1.1"/>
+    <path d="M720 150 C 800 120, 860 150, 930 128" stroke-width="1"/>
+    <path d="M1000 235 C 1060 215, 1110 240, 1160 225" stroke-width="0.9"/>
+  </g>
+
+  <g fill="#d9d2f5" opacity="0.7">
+    <circle cx="130" cy="72" r="1.6"/>
+    <circle cx="248" cy="46" r="1"/>
+    <circle cx="372" cy="92" r="1.4"/>
+    <circle cx="498" cy="52" r="0.9"/>
+    <circle cx="612" cy="70" r="1.2"/>
+    <circle cx="744" cy="42" r="1.5"/>
+    <circle cx="862" cy="86" r="1"/>
+    <circle cx="978" cy="54" r="1.3"/>
+    <circle cx="1096" cy="92" r="0.9"/>
+    <circle cx="1198" cy="60" r="1.4"/>
+    <circle cx="68" cy="140" r="1"/>
+    <circle cx="1222" cy="150" r="1.1"/>
+  </g>
+
+  <text x="640" y="166" text-anchor="middle" font-family="'Segoe UI', 'Helvetica Neue', 'DejaVu Sans', Ubuntu, sans-serif" font-size="82" font-weight="700" letter-spacing="16" fill="#f7f4ff">SYNESTHESIA</text>
+  <text x="640" y="210" text-anchor="middle" font-family="'Segoe UI', 'Helvetica Neue', 'DejaVu Sans', Ubuntu, sans-serif" font-size="18" font-weight="500" letter-spacing="5" fill="#c4bce2">АУДИОРЕАКТИВНЫЕ ОБОИ ДЛЯ DENIAL WM</text>
+  <g font-family="'Segoe UI', 'Helvetica Neue', 'DejaVu Sans', Ubuntu, sans-serif" font-size="12.5" font-weight="500" letter-spacing="3" fill="#8f88ad">
+    <text x="640" y="298" text-anchor="middle">ONE SHADER · TEN WORLDS · GPU ONLY · 0.7.5</text>
+  </g>
+  <line x1="440" y1="237" x2="840" y2="237" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1"/>
+  <circle cx="640" cy="237" r="2.4" fill="#3eefff"/>
+</svg>
