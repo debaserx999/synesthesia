@@ -95,6 +95,22 @@ typedef Config = ({
   bool dynamicColor,
 });
 
+/// Slider percentages shared by Dashboard, the engine and mobile wallpaper.
+abstract final class SliderDefaults {
+  static const double intensity = 100;
+  static const double reactivity = 100;
+  static const double dropFx = 80;
+  static const double speed = 50;
+  static const double flightFx = 29;
+  static const double roll = 22;
+  static const double details = 47;
+  static const double facets = 45;
+  static const double texture = 65;
+  static const double neon = 21;
+  static const double flicker = 100;
+  static const double trails = 47;
+}
+
 const Config defaults = (
   pipeline: Pipeline.dynamics,
   enabledMask: 511,
@@ -102,18 +118,18 @@ const Config defaults = (
   pinned: World.velocity,
   width: 1280,
   fps: 60,
-  intensity: 1.0,
-  reactivity: .65,
-  dropFx: .8,
-  speed: .35,
-  roll: 0.0,
-  details: .8,
-  facets: .45,
-  texture: .65,
-  neon: .8,
-  flicker: 0.0,
-  flightFx: 1.0,
-  trails: 1.0,
+  intensity: SliderDefaults.intensity / 100,
+  reactivity: SliderDefaults.reactivity / 100,
+  dropFx: SliderDefaults.dropFx / 100,
+  speed: SliderDefaults.speed / 100,
+  roll: SliderDefaults.roll / 100,
+  details: SliderDefaults.details / 100,
+  facets: SliderDefaults.facets / 100,
+  texture: SliderDefaults.texture / 100,
+  neon: SliderDefaults.neon / 100,
+  flicker: SliderDefaults.flicker / 100,
+  flightFx: SliderDefaults.flightFx / 100,
+  trails: SliderDefaults.trails / 100,
   palette: Palette.automatic,
   morph: true,
   dynamicColor: true,

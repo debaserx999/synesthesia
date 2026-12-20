@@ -30,7 +30,7 @@ const _width = ChoiceOption('aura_synesthesia.width', initial: '1280');
 const _fps = ChoiceOption('aura_synesthesia.fps', initial: '60');
 const _strength = SliderOption(
   'aura_synesthesia.intensity',
-  initial: 100,
+  initial: SliderDefaults.intensity,
   min: 20,
   max: 150,
   step: 5,
@@ -38,7 +38,7 @@ const _strength = SliderOption(
 );
 const _reactivity = SliderOption(
   'aura_synesthesia.reactivity',
-  initial: 65,
+  initial: SliderDefaults.reactivity,
   min: 0,
   max: 100,
   step: 1,
@@ -46,7 +46,7 @@ const _reactivity = SliderOption(
 );
 const _dropFx = SliderOption(
   'aura_synesthesia.dropFx',
-  initial: 80,
+  initial: SliderDefaults.dropFx,
   min: 0,
   max: 100,
   step: 1,
@@ -54,7 +54,7 @@ const _dropFx = SliderOption(
 );
 const _speed = SliderOption(
   'aura_synesthesia.speed',
-  initial: 35,
+  initial: SliderDefaults.speed,
   min: 0,
   max: 100,
   step: 1,
@@ -62,7 +62,7 @@ const _speed = SliderOption(
 );
 const _flightFx = SliderOption(
   'aura_synesthesia.flightFx',
-  initial: 100,
+  initial: SliderDefaults.flightFx,
   min: 0,
   max: 100,
   step: 1,
@@ -70,7 +70,7 @@ const _flightFx = SliderOption(
 );
 const _roll = SliderOption(
   'aura_synesthesia.roll',
-  initial: 0,
+  initial: SliderDefaults.roll,
   min: 0,
   max: 100,
   step: 1,
@@ -78,7 +78,7 @@ const _roll = SliderOption(
 );
 const _details = SliderOption(
   'aura_synesthesia.details',
-  initial: 80,
+  initial: SliderDefaults.details,
   min: 0,
   max: 100,
   step: 1,
@@ -86,7 +86,7 @@ const _details = SliderOption(
 );
 const _facets = SliderOption(
   'aura_synesthesia.facets',
-  initial: 45,
+  initial: SliderDefaults.facets,
   min: 0,
   max: 100,
   step: 1,
@@ -94,7 +94,7 @@ const _facets = SliderOption(
 );
 const _texture = SliderOption(
   'aura_synesthesia.texture',
-  initial: 65,
+  initial: SliderDefaults.texture,
   min: 0,
   max: 100,
   step: 1,
@@ -102,7 +102,7 @@ const _texture = SliderOption(
 );
 const _neon = SliderOption(
   'aura_synesthesia.neon',
-  initial: 80,
+  initial: SliderDefaults.neon,
   min: 0,
   max: 100,
   step: 1,
@@ -110,7 +110,7 @@ const _neon = SliderOption(
 );
 const _flicker = SliderOption(
   'aura_synesthesia.flicker',
-  initial: 0,
+  initial: SliderDefaults.flicker,
   min: 0,
   max: 100,
   step: 1,
@@ -118,7 +118,7 @@ const _flicker = SliderOption(
 );
 const _trails = SliderOption(
   'aura_synesthesia.trails',
-  initial: 100,
+  initial: SliderDefaults.trails,
   min: 0,
   max: 100,
   step: 1,

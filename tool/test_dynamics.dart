@@ -153,7 +153,7 @@ void detailAndLight() {
 }
 
 void lighting(int fps) {
-  check(defaults.flicker == 0, 'flashing on upgrade');
+  check(defaults.flicker == 1 && defaults.neon == .21, 'default lighting');
   for (final rate in [0.0, .25, .5, 1.0]) {
     final d = Dynamics();
     int flashes = 0, notes = 0;

@@ -70,7 +70,10 @@ void main() {
   check(c.uniforms(air, defaults)[92] > .9, 'no open sky');
   build(c.music, .02);
   for (int i = 0; i < 45; i++) tick(c, drop, defaults);
-  check(c.uniforms(drop, defaults)[93] > .28, 'no fly-through');
+  check(
+    c.uniforms(drop, defaults)[93] > .28 * defaults.flightFx,
+    'no fly-through',
+  );
   for (int i = 0; i < 100; i++) tick(c, drop, defaults);
   check(c.uniforms(drop, defaults)[93] == 0, 'pass did not finish');
   print('PASS: bow, lag, sky, flight, lock, passage and separate controls');
