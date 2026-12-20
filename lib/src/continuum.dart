@@ -6,6 +6,7 @@ import 'dynamics.dart';
 import 'matter.dart';
 import 'melody.dart';
 import 'music.dart';
+import 'sanctuary.dart';
 import 'stage.dart';
 
 enum Pipeline {
@@ -166,6 +167,7 @@ class Continuum {
   final weights = List.filled(World.values.length, 0.0)
     ..[World.filament.index] = 1;
   var matter = Matter();
+  var sanctuary = Sanctuary();
   final _inks = List.filled(9, 0.0);
   Palette _auto = Palette.automatic;
   Palette? _colourCandidate;
@@ -206,6 +208,7 @@ class Continuum {
     _petals.receive(raw.space.tick);
     stage.receive(raw);
     matter.ingest(dt, raw);
+    sanctuary.ingest(dt, raw, melody.onset, melody.pitch);
   }
 
   void resetAudio() {
@@ -224,6 +227,7 @@ class Continuum {
     _hasPhrase = false;
     stage = Stage();
     matter = Matter();
+    sanctuary = Sanctuary();
     _seen = _confirmed = 0;
     _eventAge = 100;
     _release = _strain = 0;
@@ -301,6 +305,11 @@ class Continuum {
     final runs = dynamics.rush;
     final breaks = runs * dynamics.fracture;
     final press = matter.hammering * stage.pressure;
+    scores[World.cathedral.index] += sanctuary.affinity(
+      scores[World.cathedral.index],
+      stage.pressure,
+      runs,
+    );
     scores[World.chroma.index] -= .38 * heavy + .18 * breaks;
     // A sequence of pitched attacks over a light bass floor can retain the
     // fabric even if the upper harmonics are as bright as folded glass.
@@ -876,6 +885,7 @@ class Continuum {
     );
     travel += dt * c.speed * _zoomRate;
     flight += dt * c.speed * _flightRate;
+    if (physical) sanctuary.step(dt, .74 * flight + .24 * travel);
     _roll = _approach(_roll, c.roll * .16 * sin(.39 * _drift), dt, .52);
     final flow =
         (1 + 1.6 * mass + .94 * rush + .77 * punch + 1.9 * nova) *
@@ -1008,8 +1018,9 @@ class Continuum {
         ..._fabric.packet(c.reactivity),
         matter.faultAccent,
         ..._petals.packet(c.reactivity),
+        ...sanctuary.packet(c.reactivity),
       ] else
-        ...List<double>.filled(22, 0),
+        ...List<double>.filled(36, 0),
     ];
   }
 }

@@ -85,7 +85,7 @@ void controls() {
     for (int i = 0; i < 6; i++) tick(s, slam, c);
     final x = s.uniforms(slam, c);
     check(s.travel == 0 && s.flight == 0 && x[27] == 0, 'parked camera / mono');
-    check(x.length == 155 && x.every((v) => v.isFinite), 'packet');
+    check(x.length == 169 && x.every((v) => v.isFinite), 'packet');
     for (final i in [23, 134, 135, 136]) {
       check(fx == 0 ? x[i] == 0 : x[i] > .2, 'slider $fx uniform $i');
     }

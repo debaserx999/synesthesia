@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/debaserx999/synesthesia/releases"><img src="https://img.shields.io/badge/Version-0.7.5-7C5CFF?style=for-the-badge" alt="Version 0.7.5"></a>
+  <a href="https://github.com/debaserx999/synesthesia/releases"><img src="https://img.shields.io/badge/Version-0.8.0-7C5CFF?style=for-the-badge" alt="Version 0.8.0"></a>
   <img src="https://img.shields.io/badge/Denial_WM-0.7.5-FF507A?style=for-the-badge" alt="Denial WM 0.7.5">
   <img src="https://img.shields.io/badge/Flutter-3.50.3-3EEFFF?style=for-the-badge&logo=flutter&logoColor=0B1F2A" alt="Flutter 3.50.3">
   <img src="https://img.shields.io/badge/Linux-x86--64_%7C_ARM64-51FFCF?style=for-the-badge&logo=linux&logoColor=0B1F2A" alt="Linux x86-64 and ARM64">
@@ -66,7 +66,7 @@ The plugin card in **Dashboard → Synesthesia**: live preview, current world an
 | **Voidstar** | Two moving centres bend space and light. |
 | **Prism** | Mirror symmetry and logarithmic zoom; gets an overdrive on confirmed drops. |
 | **Monolith** | Five pairs of moving plates. Beats accumulate mechanism rotation and decaying recoil; deep bass and sustained pressure matter. |
-| **Cathedral** | 14 layers of light vaults, refracted reflection and a distant rose window. Up to three spectral peaks map to 12 pitch classes; concentration and fifth-circle position change width, bends and light. |
+| **Cathedral** | 14 layers of light vaults, rippling reflections and a distant rose window. In Dynamics, notes trace arches up from their bases, chords light several at once, and sustained tones raise the ceiling. Lingering sound and diffuse stereo give the hall depth. |
 | **Rupture** | Mirror perspective breaks and layers of glowing glass. Attack density and irregularity matter more than BPM. |
 | **Nacre** | Pearlescent ribbon shaped by pitch and harmonics; four layers with independent inertia sway with different periods around a fixed centre. |
 

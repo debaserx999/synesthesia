@@ -156,6 +156,20 @@ uniform float uPetalLow;
 uniform float uPetalNote;
 uniform float uPetalBow;
 uniform float uPetalAir;
+uniform float uDepth;
+uniform float uSustain;
+uniform float uBay0;
+uniform float uBay1;
+uniform float uBay2;
+uniform float uBay3;
+uniform float uBay4;
+uniform float uBay5;
+uniform float uBay6;
+uniform float uBay7;
+uniform float uBay8;
+uniform float uBay9;
+uniform float uBay10;
+uniform float uBay11;
 out vec4 fragColor;
 
 const float pi = 3.14159265;
@@ -1128,6 +1142,15 @@ vec3 rupture(vec2 p) {
     return c;
 }
 
+// Scalar uniforms also work on Flutter's runtime effect backend. Select
+// a stable world-space bay once per plane, including its water reflection.
+float bayLight(float id) {
+    float k=mod(id,12.);
+    if(k<4.) return k<2. ? (k<1. ? uBay0:uBay1) : (k<3. ? uBay2:uBay3);
+    if(k<8.) return k<6. ? (k<5. ? uBay4:uBay5) : (k<7. ? uBay6:uBay7);
+    return k<10. ? (k<9. ? uBay8:uBay9) : (k<11. ? uBay10:uBay11);
+}
+
 // A receding choir of translucent ribs. All planes are fixed in the same
 // musical space: the near plane passes behind the eye, never pops at z=0.
 vec3 cathedral(vec2 uv) {
@@ -1149,9 +1172,13 @@ vec3 cathedral(vec2 uv) {
     float transmission=1.;
     float aa=1.3/uSize.y;
     float resonance=.21*uVault+.19*uChord+.4*uRelease+.20*uGain2;
+    float root=.65*uImpact+.35*uMass;
     for (int i=1; i<=14; ++i) {
         float id=first+float(i);
         float z=1.31*(id-travel);
+        float bloom=bayLight(id)*(1.-smoothstep(13.,15.7,z));
+        float lift=smoothstep(.025,.49,bloom);
+        z*=1.+.022*uDepth*z;
         float fw=aa*(z+1.);
         float wide=sin(id*1.72+.47*uSilk+chord*.54);
         float crest=sin(id*.84+.43*uDrift+uEcho*.12);
@@ -1162,9 +1189,9 @@ vec3 cathedral(vec2 uv) {
         p.y=abs(p.y+foot)-foot;
         p.x+=water*.032*(sin(208.*uv.y+.82*uSilk+13.*uv.x)+.76*sin(135.*uv.y+.36*uTime));
         float x=abs(p.x);
-        float width=1.07+.42*wide+.76*vault+.23*fling;
+        float width=1.07+.42*wide+.76*vault+.23*fling+.11*lift;
         float spring=.16+.22*crest+.19*chord;
-        float height=.77+.34*crest+.44*chord+.41*(1.-vault);
+        float height=.77+.34*crest+.44*chord+.41*(1.-vault)+.37*uSustain+.31*uDepth;
         float h=max(0.,p.y-spring);
         float offset=.22+.81*chord;
         vec2 a=vec2(x+offset*width,h/height);
@@ -1207,7 +1234,25 @@ vec3 cathedral(vec2 uv) {
         float caustic=.5+.5*cos(9.*p.y+3.*x-2.5*uSilk+.43*id);
         float halo=line(lateral,.25)*line(p.y-.6-uEcho,.95);
         emission+=pale*(halo*sq(sq(caustic))*.61+light*sq(node)*(.021+.091*resonance)*line(p.y-1.,1.17));
-        float fade=smoothstep(.12,.91,z)*(1.-smoothstep(12.,18.,z));
+        // A second ogive grows out of the piers. Trace its two halves up
+        // to the keystone, then leave a thinner lacework as the note rings.
+        float archH=height*(.61+.33*lift);
+        float span=width*(.66+.19*lift);
+        float archD=length(vec2(x+offset*span,h/archH))-(1.+offset)*span;
+        float apex=spring+archH*span*sqrt(1.+2.*offset);
+        float path=(p.y+foot)/(apex+foot);
+        float tip=1.24*lift-path;
+        float ink=bloom*smoothstep(-.09,.08,tip);
+        float lace=abs(archD+.072+.045*cos(24.*path+3.*crest));
+        float pen=line(archD,.008+.72*fw)+.20*line(archD,.075);
+        pen+=detail()*(.58*line(lace,.005+fw)+.32*line(archD-.052,.005+fw));
+        vec3 gold=mix(tint,pale,.48);
+        vec3 thread=mix(gold,accent(),.62*uSpread);
+        emission+=thread*ink*pen*(2.7+3.1*line(tip,.11))/(1.+fw*24.);
+        emission+=tint*ink*(.4*panes+.16*line(archD,.21));
+        float baseHit=root*(1.-smoothstep(-foot,spring+.64,p.y));
+        emission+=gold*baseHit*(.47*line(d,.11)+.18*line(lateral,.14));
+        float fade=smoothstep(.12,.91,z)*(1.-smoothstep(12.+3.*uDepth,18.+7.*uDepth,z));
         float mirror=1.-.63*reflected;
         c+=emission*node*fade*mirror*transmission;
         transmission*=1.-fade*sat(.89*shell+.26*gate+.74*smoothstep(.97,2.4,d));

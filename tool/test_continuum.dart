@@ -205,7 +205,9 @@ void shaderContract() {
             'uDynamics uImpact uMass uNova uFront uVacuum '
             'uFacets uTexture uNeon uFlicker uLaneAge uLaneHit uSilkAge uSilkHit '
             'uKey uKeyEcho uKeyAttack uFaultAccent '
-            'uPetalLow uPetalNote uPetalBow uPetalAir',
+            'uPetalLow uPetalNote uPetalBow uPetalAir '
+            'uDepth uSustain uBay0 uBay1 uBay2 uBay3 uBay4 uBay5 '
+            'uBay6 uBay7 uBay8 uBay9 uBay10 uBay11',
     'shader ABI',
   );
   check(!text.contains('sampler2D'), 'unexpected input texture');
@@ -213,7 +215,7 @@ void shaderContract() {
   final mono = options(palette: Palette.monochrome);
   tick(s, vocal, mono);
   final x = s.uniforms(vocal, mono);
-  check(x.length == 155 && x.every((v) => v.isFinite), 'uniform packet');
+  check(x.length == 169 && x.every((v) => v.isFinite), 'uniform packet');
   check(x[27] == 0 && x[28] == x[29] && x[29] == x[30], 'monochrome');
   final fixed = options(dynamic: false, palette: Palette.crimson);
   tick(s, drop, fixed);

@@ -518,6 +518,8 @@ class AudioAnalyzer {
         width: spatial.width,
         highPan: spatial.highPan,
         highWidth: spatial.highWidth,
+        decay: spatial.decay,
+        diffusion: spatial.diffusion,
         voices: spatial.voices,
         tick: attack.tick,
         tickPan: attack.tickPan,

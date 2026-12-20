@@ -25,6 +25,8 @@ class SpatialFrame {
     this.width = 0,
     this.highPan = 0,
     this.highWidth = 0,
+    this.decay = 0,
+    this.diffusion = 0,
     this.tick = 0,
     this.tickPan = 0,
     this.tickTone = 0,
@@ -32,6 +34,7 @@ class SpatialFrame {
   });
 
   final double pan, width, highPan, highWidth, tick, tickPan, tickTone;
+  final double decay, diffusion;
   final List<Voice> voices;
 }
 
@@ -42,6 +45,7 @@ class SpatialAnalyzer {
   final _l = Float64List(_size), _r = Float64List(_size);
   final _detail = _Spectrum(_short), _notes = _Spectrum(_size);
   final _tracker = _Tracker();
+  final _room = _Room();
   int _pos = 0, _cooldown = 0;
   double _power = 0, _balance = 0, _side = 0;
   double _top = 0, _topBalance = 0, _topSide = 0;
@@ -53,6 +57,7 @@ class SpatialAnalyzer {
     _pos = _cooldown = 0;
     _floor = 0;
     _tracker.reset();
+    _room.reset();
     _clearHop();
   }
 
@@ -106,10 +111,12 @@ class SpatialAnalyzer {
   SpatialFrame take() {
     if (_power < .00012 * .00012 * 2048) {
       _tracker.reset();
+      _room.reset();
       _clearHop();
       return const SpatialFrame();
     }
     _notes.transform(_l, _r, _pos, 10, 173);
+    final (decay, diffusion) = _room.measure(_notes);
     final high = _top > 8 * .00012 * .00012;
     final frame = SpatialFrame(
       pan: _balance / _power,
@@ -120,6 +127,8 @@ class SpatialAnalyzer {
       tickPan: _pan,
       tickTone: _tone,
       voices: _tracker.follow(_notes),
+      decay: decay,
+      diffusion: diffusion,
     );
     if (_peak > 0) _cooldown = 12; // don't fire twice across a hop boundary
     _clearHop();
@@ -183,6 +192,58 @@ class _Spectrum {
       balance[k] = (right - left) * scale;
       side[k] = ((lr - rr) * (lr - rr) + (li - ri) * (li - ri)) * scale;
     }
+  }
+}
+
+/// Persistence below a recent peak in separate midrange bands. A kick in
+/// the low end shouldn't restart the clock of a fading piano harmonic.
+/// This estimates space in a mix, not a room impulse response or RT60.
+class _Room {
+  static const edges = [13, 19, 27, 38, 54, 76, 108, 152, 173];
+  final _peaks = Float64List(edges.length - 1);
+  final _troughs = Float64List(edges.length - 1);
+  final _ages = Float64List(edges.length - 1);
+
+  void reset() {
+    _peaks.fillRange(0, _peaks.length, 0);
+    _troughs.fillRange(0, _troughs.length, 0);
+    _ages.fillRange(0, _ages.length, 0);
+  }
+
+  (double, double) measure(_Spectrum fft) {
+    double sum = 0, tails = 0, diffuse = 0;
+    for (int b = 0; b < _peaks.length; b++) {
+      double power = 0, side = 0, balance = 0;
+      for (int k = edges[b]; k < edges[b + 1]; k++) {
+        power += fft.power[k];
+        balance += fft.balance[k];
+        side += fft.side[k];
+      }
+      final level = math.sqrt(power);
+      _ages[b] += 1024 / 48000;
+      // A renewed attack ends the old tail even below the previous peak.
+      // Don't count the floor under a sustained pad as endless decay.
+      if (level >= _peaks[b] || level > 1.38 * _troughs[b]) {
+        _troughs[b] = _peaks[b] = level;
+        _ages[b] = 0;
+      }
+      _troughs[b] = math.min(level, _troughs[b]);
+      if (level < .00015) continue;
+      // 1 - squared inter-channel correlation, weighted by channel balance.
+      // A hard pan or polarity inversion alone is not spatial diffusion.
+      final pan = balance / power, cross = 1 - side / power;
+      final spread = (1 - pan * pan - cross * cross).clamp(0.0, 1.0);
+      final ratio = level / _peaks[b];
+      final tail =
+          ((_ages[b] - .065) / .18).clamp(0.0, 1.0) *
+          ((1.6 - _ages[b]) / .6).clamp(0.0, 1.0) *
+          ((1 - ratio) * 4).clamp(0.0, 1.0) *
+          ((ratio - .035) * 6).clamp(0.0, 1.0);
+      sum += level;
+      tails += level * tail;
+      diffuse += level * spread;
+    }
+    return sum > .0006 ? (tails / sum, diffuse / sum) : (0, 0);
   }
 }
 
