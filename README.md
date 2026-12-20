@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="#gallery">Gallery</a> ·
+  <a href="#dashboard">Dashboard</a> ·
   <a href="#worlds">Worlds</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#mobile-shell">Mobile shell</a> ·
@@ -45,6 +46,14 @@ Frames rendered headlessly with `lab/render.sh` from a reference sine tone. The 
 | **Voidstar** · Obsidian | **Chroma** · Acid |
 | ![Rupture](assets/screenshots/rupture.jpg) | ![Monolith](assets/screenshots/monolith.jpg) |
 | **Rupture** · Ultraviolet | **Monolith** · Crimson |
+
+## Dashboard
+
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="Synesthesia card in the Denial Dashboard" width="340">
+</p>
+
+The plugin card in **Dashboard → Synesthesia**: live preview, current world and output, mode selector, intensity slider and fine-tune.
 
 ## Worlds
 
