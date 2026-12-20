@@ -5,8 +5,13 @@
 <h1 align="center">Synesthesia</h1>
 
 <p align="center">
-  Procedural audio-reactive wallpaper for <b>Denial WM</b>.<br>
-  Ten worlds in one continuous GPU shader, with no video or prebuilt models.
+  Synesthesia was conceived as the music that plays in your head when you close your eyes.<br>
+  A procedural audio-reactive wallpaper for <b>Denial WM</b> —<br>
+  ten worlds in one continuous GPU shader, with no video or prebuilt models.
+</p>
+
+<p align="center">
+  <sub><b>Note:</b> Synesthesia can run on the phone through the mobile shell, but the GPU load is high; mobile use is not recommended yet.</sub>
 </p>
 
 <p align="center">
