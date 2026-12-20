@@ -32,9 +32,9 @@
 
 ## Demo
 
-[![Synesthesia demo video](assets/demo-poster.jpg)](assets/demo.mp4)
+[![Synesthesia demo](assets/demo.webp)](https://github.com/debaserx999/synesthesia/releases/download/v0.7.5/synesthesia-demo-1080p60.mp4)
 
-A 1:41 desktop recording of all ten worlds reacting to music. Click the frame to play; the 1080p60 version is on the [release page](https://github.com/debaserx999/synesthesia/releases/download/v0.7.5/synesthesia-demo-1080p60.mp4).
+A 1:41 desktop recording of all ten worlds reacting to music. Click the preview to download the full 1080p60 MP4, or use [this link](https://github.com/debaserx999/synesthesia/releases/download/v0.7.5/synesthesia-demo-1080p60.mp4).
 
 ## Gallery
 
