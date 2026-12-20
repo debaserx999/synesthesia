@@ -1209,7 +1209,7 @@ vec3 cathedral(vec2 uv) {
         float gate=smoothstep(-.08,.31,d)*(1.-smoothstep(.59,1.52,d));
         float spiral=cos(12.*p.y+4.*crest+9.*x);
         float leaf=line(sin(22.*d+1.91*spiral+2.*crest),.12+fw);
-        float panes=gate*(.73*line(arcade,.006+fw)+detail()*(.37*line(flute,.004+fw)+.45*leaf));
+        float panes=gate*(.73*line(arcade,.006+fw)+detail()*(1.-.48*uDynamics)*(.37*line(flute,.004+fw)+.45*leaf));
         // Conjugate ribs branch into the transverse lattice, with each
         // pair of resonating partials lighting a different family of wires.
         float wing=1.03+.81*vault+.39*crest;
@@ -1233,9 +1233,10 @@ vec3 cathedral(vec2 uv) {
         float light=line(beam,.057)+.43*line(beam-.15,.026)+.76*line(beam,.43);
         float caustic=.5+.5*cos(9.*p.y+3.*x-2.5*uSilk+.43*id);
         float halo=line(lateral,.25)*line(p.y-.6-uEcho,.95);
-        emission+=pale*(halo*sq(sq(caustic))*.61+light*sq(node)*(.021+.091*resonance)*line(p.y-1.,1.17));
-        // A second ogive grows out of the piers. Trace its two halves up
-        // to the keystone, then leave a thinner lacework as the note rings.
+        emission+=pale*(1.-.43*uDynamics)*(halo*sq(sq(caustic))*.61+light*sq(node)*(.021+.091*resonance)*line(p.y-1.,1.17));
+        // Recess the static ribs under a sounding note, not the rising tip.
+        emission*=1.-uDynamics*(.09+.18*lift);
+        // Trace a single ogive from both piers to the keystone.
         float archH=height*(.61+.33*lift);
         float span=width*(.66+.19*lift);
         float archD=length(vec2(x+offset*span,h/archH))-(1.+offset)*span;
@@ -1243,15 +1244,12 @@ vec3 cathedral(vec2 uv) {
         float path=(p.y+foot)/(apex+foot);
         float tip=1.24*lift-path;
         float ink=bloom*smoothstep(-.09,.08,tip);
-        float lace=abs(archD+.072+.045*cos(24.*path+3.*crest));
-        float pen=line(archD,.008+.72*fw)+.20*line(archD,.075);
-        pen+=detail()*(.58*line(lace,.005+fw)+.32*line(archD-.052,.005+fw));
+        float pen=line(archD,.008+.72*fw)+.10*line(archD,.061);
         vec3 gold=mix(tint,pale,.48);
         vec3 thread=mix(gold,accent(),.62*uSpread);
-        emission+=thread*ink*pen*(2.7+3.1*line(tip,.11))/(1.+fw*24.);
-        emission+=tint*ink*(.4*panes+.16*line(archD,.21));
+        emission+=thread*ink*pen*(2.25+3.55*line(tip,.11))/(1.+fw*24.);
         float baseHit=root*(1.-smoothstep(-foot,spring+.64,p.y));
-        emission+=gold*baseHit*(.47*line(d,.11)+.18*line(lateral,.14));
+        emission+=gold*baseHit*(.32*line(d,.09)+.11*line(lateral,.12));
         float fade=smoothstep(.12,.91,z)*(1.-smoothstep(12.+3.*uDepth,18.+7.*uDepth,z));
         float mirror=1.-.63*reflected;
         c+=emission*node*fade*mirror*transmission;
