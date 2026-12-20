@@ -141,7 +141,9 @@ class Continuum {
   double _note = .5, _direction = 0, _pan = 0, _shimmer = 0, _foldHit = 0;
   bool _singing = false;
   double _vocal = 0, _phraseTime = 0;
-  double _key = 0, _keyEcho = 0, _keyAttack = 0;
+  double _keyAttack = 0;
+  var _fabric = FabricMotion();
+  var _petals = PetalMotion();
   World? _previous;
   var stage = Stage();
   World world = World.filament;
@@ -185,6 +187,7 @@ class Continuum {
     dynamics.ingest(dt, raw, confirmed: music.drops != before);
     melody.step(dt, raw);
     if (melody.onset > 0) dynamics.noteOn(melody.onset);
+    _petals.receive(raw.space.tick);
     stage.receive(raw);
     matter.ingest(dt, raw);
   }
@@ -197,7 +200,9 @@ class Continuum {
     _note = .5;
     _singing = false;
     _vocal = _phraseTime = 0;
-    _key = _keyEcho = _keyAttack = 0;
+    _keyAttack = 0;
+    _fabric = FabricMotion();
+    _petals = PetalMotion();
     _direction = _pan = _shimmer = _foldHit = 0;
     _challenger = _previous = null;
     _hasPhrase = false;
@@ -671,16 +676,15 @@ class Continuum {
       _shimmer = follow(_shimmer, response * melody.vibrato, .11, 3.3);
       _foldHit = follow(_foldHit, response * melody.articulation, .14, 3.6);
       if (physical) {
-        // Piano steps need a faster handoff than the vocal pose. The second
-        // control point lags behind so a jump bends, not translates, the silk.
+        // Retain the fast attack for Adaptive. The fabric has its own inertia.
         final voiced = _sat(melody.confidence * 2.1);
-        final pitch = (2.5 * (melody.pitch - .5) + .32 * melody.slope).clamp(
+        final pitch = (2.5 * (melody.pitch - .5) + .16 * melody.slope).clamp(
           -1.0,
           1.0,
         );
-        _key = follow(_key, voiced * pitch, .067, 5.8);
-        _keyEcho = _approach(_keyEcho, _key, dt, .21);
         _keyAttack = follow(_keyAttack, melody.articulation * voiced, .048, 8);
+        _fabric.step(dt, voiced * pitch, _keyAttack);
+        _petals.step(dt, a, _keyAttack, voiced * melody.slope);
       }
       _preview = physical ? 0 : music.attack * c.dropFx;
     }
@@ -856,10 +860,14 @@ class Continuum {
     final flow =
         (1 + 1.6 * mass + .94 * rush + .77 * punch + 1.9 * nova) *
         (1 - .76 * vacuum);
-    silk +=
-        dt *
+    final rawRate =
         flow *
         (.14 + .24 * _mid + .15 * _mean + .09 * _stereo + .16 * _release);
+    silk +=
+        dt *
+        (physical
+            ? _fabric.rate(dt, rawRate, weights[World.filament.index])
+            : rawRate);
     time +=
         dt *
         (.13 + .34 * _mean + .18 * music.detail + .14 * surge) *
@@ -977,30 +985,11 @@ class Continuum {
         c.neon,
         c.flicker,
         ...dynamics.light(c.reactivity),
-        _key * c.reactivity,
-        _keyEcho * c.reactivity,
-        _keyAttack * c.reactivity,
+        ..._fabric.packet(c.reactivity),
         matter.faultAccent,
-      ] else ...const <double>[
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-      ],
+        ..._petals.packet(c.reactivity),
+      ] else
+        ...List<double>.filled(22, 0),
     ];
   }
 }

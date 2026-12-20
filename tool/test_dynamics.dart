@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../lib/src/audio.dart';
 import '../lib/src/continuum.dart';
 import '../lib/src/director.dart';
@@ -83,7 +85,7 @@ void controls() {
     for (int i = 0; i < 6; i++) tick(s, slam, c);
     final x = s.uniforms(slam, c);
     check(s.travel == 0 && s.flight == 0 && x[27] == 0, 'parked camera / mono');
-    check(x.length == 151 && x.every((v) => v.isFinite), 'packet');
+    check(x.length == 155 && x.every((v) => v.isFinite), 'packet');
     for (final i in [23, 134, 135, 136]) {
       check(fx == 0 ? x[i] == 0 : x[i] > .2, 'slider $fx uniform $i');
     }
@@ -210,6 +212,67 @@ void piano() {
   );
 }
 
+void flow(int fps) {
+  final dt = 1 / fps;
+  final fabric = FabricMotion();
+  var last = 0.0, speed = 0.0, peak = 0.0;
+  int crest = 0;
+  for (int i = 0; i < fps; i++) {
+    fabric.step(dt, .6, exp(-i * dt / .16));
+    final lift = fabric.packet(1).last;
+    final v = (lift - last) / dt;
+    check((v - speed).abs() < 210 * dt, 'abrupt piano lift at $fps');
+    if (lift > peak) {
+      peak = lift;
+      crest = i + 1;
+    }
+    speed = v;
+    last = lift;
+    final rate = fabric.rate(dt, i.isEven ? 0 : 4, 1);
+    check(rate > .28 && rate < 1.7, 'fabric stalled or surged');
+  }
+  check(
+    peak > .44 && last < .01 && crest * dt > .12 && crest * dt < .24,
+    'lost soft piano bounce at $fps',
+  );
+  check(fabric.rate(dt, 3.1, 0) == 3.1, 'leaked silk timing');
+
+  // A bowed glide with 6 Hz vibrato should trace the phrase without
+  // reproducing each oscillation at full amplitude in the fabric.
+  double error = 0;
+  for (int i = 0; i < fps * 2; i++) {
+    final target = .6 - .4 * i * dt;
+    fabric.step(dt, target + .18 * sin(12 * pi * i * dt), 0);
+    error = max(error, (fabric.packet(1).first - target).abs());
+  }
+  check(error < .12 && fabric.packet(1).first < -.12, 'unstable glide at $fps');
+}
+
+void layers(int fps) {
+  for (var band = 0; band < 4; band++) {
+    final petals = PetalMotion();
+    final frame = AudioFrame(bass: band == 0 ? .9 : 0);
+    if (band == 3) petals.receive(.9);
+    for (int i = 0; i < fps ~/ 5; i++) {
+      petals.step(1 / fps, frame, band == 1 ? .8 : 0, band == 2 ? -.8 : 0);
+    }
+    final values = petals.packet(1);
+    check(
+      values[band].abs() > .13 && (values[band] < 0) == (band == 2),
+      'missing petal $band at $fps: $values',
+    );
+    values.removeAt(band);
+    check(values.every((v) => v == 0), 'coupled petals');
+    check(petals.packet(0).every((v) => v == 0), 'reactivity off');
+  }
+  final s = Continuum();
+  final c = options(pipeline: Pipeline.dynamics, pinned: World.nacre);
+  for (int i = 0; i < 12; i++) tick(s, slam, c);
+  check(s.uniforms(slam, c)[151] > .1, 'bass not routed to outer petal');
+  s.resetAudio();
+  check(s.uniforms(silence, c).skip(151).every((v) => v == 0), 'stale petals');
+}
+
 void prismReturn(int fps) {
   for (final allow in [true, false]) {
     final s = Continuum();
@@ -316,6 +379,10 @@ void sceneStability(int fps, bool morph) {
 }
 
 void main() {
+  for (final fps in [30, 60, 120]) {
+    flow(fps);
+    layers(fps);
+  }
   for (final fps in [30, 60]) returns(fps);
   for (final fps in [30, 60]) {
     lighting(fps);
