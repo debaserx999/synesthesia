@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
+  <a href="#demo">Demo</a> ·
   <a href="#gallery">Gallery</a> ·
-  <a href="#dashboard">Dashboard</a> ·
   <a href="#worlds">Worlds</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#mobile-shell">Mobile shell</a> ·
@@ -29,6 +29,12 @@
 </p>
 
 ---
+
+## Demo
+
+<video src="https://github.com/debaserx999/synesthesia/releases/download/v0.7.5/synesthesia-demo-1080p60.mp4" controls width="100%"></video>
+
+A 1:41 desktop recording of all ten worlds reacting to music. [Open the 1080p60 MP4](https://github.com/debaserx999/synesthesia/releases/download/v0.7.5/synesthesia-demo-1080p60.mp4) if the player does not start.
 
 ## Gallery
 
@@ -46,14 +52,6 @@ Frames rendered headlessly with `lab/render.sh` from a reference sine tone. The 
 | **Voidstar** · Obsidian | **Chroma** · Acid |
 | ![Rupture](assets/screenshots/rupture.jpg) | ![Monolith](assets/screenshots/monolith.jpg) |
 | **Rupture** · Ultraviolet | **Monolith** · Crimson |
-
-## Dashboard
-
-<p align="center">
-  <img src="assets/screenshots/dashboard.png" alt="Synesthesia card in the Denial Dashboard" width="340">
-</p>
-
-The plugin card in **Dashboard → Synesthesia**: live preview, current world and output, mode selector, intensity slider and fine-tune.
 
 ## Worlds
 
@@ -128,6 +126,14 @@ All options are available under **Dashboard → Synesthesia → Settings** and *
 - **Background** (47%) controls stars and fog. **Trails** (47%) controls musical strokes and local waves. **Speed** (50%) sets forward motion and Prism zoom; at 0% the camera stands still while geometry still changes. **Flight** (29%) adds depth layers and beat overdrive. **Tilt** (22%) is independent smooth sway. **Facets** (45%) sets Fractal nesting from one to four levels. **Details** (65%) controls glints, fibres, engraving, vault patterns and flying shards. **Neon** (21%) sets Velocity light-bar brightness; 0% hides the bars even on beats. **Flicker** (100%) changes the trigger rate and decay depth of light waves in Velocity and Filament: 0% gives steady light, 25%/50% spaces triggers by at least 2 s/1 s, and 100% allows at most two triggers per second per scene with full decay. It is not a whole-frame flash limiter. If you are sensitive to bright changes, lower Strength and Drops or disable the effect.
 - **Denial Settings → Synesthesia:** frame size (540p, 720p, 1080p, 1440p), target frame rate (30 or 60 FPS), and the Auto world filter. The filter includes or excludes individual targets and does not apply to Shuffle or Locked. If every box is unchecked, the filter resets.
 - **Defaults:** Adaptive, 720p/60, Auto palette, Morphing and Live color on; Strength and Response 100%, Drops 80%, Speed 50%, Flight 29%, Tilt 22%, Background and Trails 47%, Facets 45%, Details 65%, Neon 21%, Flicker 100%. Saved values take precedence. On first install the visualizer is disabled.
+
+## Dashboard
+
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="Synesthesia card in the Denial Dashboard" width="220">
+</p>
+
+The plugin card in **Dashboard → Synesthesia**: live preview, current world and output, mode selector, intensity slider and fine-tune.
 
 ## How it works
 
